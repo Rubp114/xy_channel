@@ -598,4 +598,149 @@ describe("bot steer fallback sequencing", () => {
     }));
   });
 
+
+  it("retains upstream's three-second text fallback for legacy requests carrying modelName", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.extractModelName.mockReturnValue("Legacy_Model");
+      mocks.tryDirectSteer.mockReturnValue({ ok: false, reason: "queue-rejected" });
+      mocks.resolveActiveEmbeddedRunSessionId.mockReturnValue("old-sdk-run");
+      const originalCfg = { messages: { queue: { mode: "steer" } } } as any;
+      const pending = handleXYMessage({
+        cfg: originalCfg, runtime: { error: mocks.error }, message,
+        accountId: "default", waitForPreviousTurn: async () => {},
+      });
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(mocks.dispatchReplyFromConfig).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      await pending;
+      expect(mocks.dispatchReplyFromConfig).toHaveBeenCalledTimes(1);
+      expect(mocks.dispatchReplyFromConfig.mock.calls[0][0].cfg).toBe(originalCfg);
+      expect(mocks.updateSessionStoreEntry).toHaveBeenCalledTimes(1);
+      expect(mocks.sendA2AResponse).not.toHaveBeenCalled();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["canceled-old-task", "cleared-task-chain"])("strict SDK timeout rejects a new turn with %s", async (state) => {
+    vi.useFakeTimers();
+    try {
+      if (state === "cleared-task-chain") deleteSession("session-steer");
+      else markTurnCanceled("session-steer", "task-old");
+      mocks.extractModelName.mockReturnValue("New_Model");
+      mocks.resolveActiveEmbeddedRunSessionId.mockReturnValue("sdk-run-still-streaming");
+      const onTurnAdmitted = vi.fn();
+      const pending = handleXYMessage({
+        cfg: {}, runtime: { error: mocks.error }, message, accountId: "default",
+        forceNewTurn: true, onTurnAdmitted, waitForPreviousTurn: async () => {},
+      });
+
+      await vi.advanceTimersByTimeAsync(29_900);
+      expect(mocks.sendA2AResponse).not.toHaveBeenCalled();
+      expect(mocks.updateSessionStoreEntry).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      await pending;
+      expect(mocks.dispatchReplyFromConfig).not.toHaveBeenCalled();
+      expect(mocks.updateSessionStoreEntry).not.toHaveBeenCalled();
+      expect(onTurnAdmitted).not.toHaveBeenCalled();
+      expect(mocks.sendA2AResponse).toHaveBeenCalledWith(expect.objectContaining({
+        final: true, errorCode: 99921111, text: expect.stringContaining("暂未执行"),
+      }));
+      expect(getCurrentTaskId("session-steer")).toBe(state === "cleared-task-chain" ? null : "task-old");
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+
+  it("holds the re-dispatch while the upstream run is still active, then proceeds", async () => {
+    mocks.tryDirectSteer.mockReturnValue({ ok: false, reason: "queue-rejected" });
+    let active: string | undefined = "run-active";
+    mocks.resolveActiveEmbeddedRunSessionId.mockImplementation(() => active);
+    const order: string[] = [];
+    mocks.dispatchReplyFromConfig.mockImplementation(async () => {
+      order.push("dispatch");
+      return { queuedFinal: true };
+    });
+
+    const pending = handleXYMessage({
+      cfg: {},
+      runtime: { error: mocks.error },
+      message,
+      accountId: "default",
+      waitForPreviousTurn: async () => {
+        order.push("wait-old-turn");
+      },
+    });
+
+    // 超过两个 100ms 轮询窗口，上游仍活跃 → 不能提前重分发。
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(order).toEqual(["wait-old-turn"]);
+
+    active = undefined;
+    await pending;
+    expect(order).toEqual(["wait-old-turn", "dispatch"]);
+    expect(mocks.dispatchReplyFromConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips the readiness wait entirely for a canceled turn", async () => {
+    mocks.tryDirectSteer.mockReturnValue({ ok: false, reason: "queue-rejected" });
+    mocks.resolveActiveEmbeddedRunSessionId.mockReturnValue("run-active");
+    markTurnCanceled("session-steer", "task-old");
+    const order: string[] = [];
+    mocks.dispatchReplyFromConfig.mockImplementation(async () => {
+      order.push("dispatch");
+      return { queuedFinal: true };
+    });
+
+    await handleXYMessage({
+      cfg: {},
+      runtime: { error: mocks.error },
+      message,
+      accountId: "default",
+      waitForPreviousTurn: async () => {
+        order.push("wait-old-turn");
+      },
+    });
+
+    expect(order).toEqual(["wait-old-turn", "dispatch"]);
+    // cancel 守卫在查询上游之前就放行，不会卡到 3s 超时。
+    expect(mocks.resolveActiveEmbeddedRunSessionId).not.toHaveBeenCalled();
+  });
+
+
+  it("times out after 3s and dispatches exactly once, without retry", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.tryDirectSteer.mockReturnValue({ ok: false, reason: "queue-rejected" });
+      mocks.resolveActiveEmbeddedRunSessionId.mockReturnValue("run-still-active");
+      const order: string[] = [];
+      mocks.dispatchReplyFromConfig.mockImplementation(async () => {
+        order.push("dispatch");
+        return { queuedFinal: true };
+      });
+
+      const pending = handleXYMessage({
+        cfg: {},
+        runtime: { error: mocks.error },
+        message,
+        accountId: "default",
+        waitForPreviousTurn: async () => {
+          order.push("wait-old-turn");
+        },
+      });
+
+      await vi.advanceTimersByTimeAsync(3_100);
+      await pending;
+
+      expect(order).toEqual(["wait-old-turn", "dispatch"]);
+      expect(mocks.dispatchReplyFromConfig).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
 });
