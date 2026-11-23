@@ -21,6 +21,16 @@ export function trackEntitlementFailure(task: TaskEntry) {
   };
 }
 
+// 0730 侧旧机制：命中时改写为权益提示文案（主链路 deliver 仍在用）。
+export function rewriteEntitlementFailureText(text: string, task: TaskEntry | null): string {
+  if (task && latestModelResults.get(task)?.entitlementFailed && GENERIC_MODEL_FAILURE.test(text.trim())) {
+    return ENTITLEMENT_FAILURE_REPLY;
+  }
+  return text;
+}
+
+// 1201 侧新机制（PR#93 权益提示保留）：选中后由 getSelectedEntitlementFailureReply 复读，
+// 用于终态序列等非 deliver 路径。
 export function selectEntitlementFailureReply(text: string, task: TaskEntry | null): string | undefined {
   const outcome = task ? latestModelResults.get(task) : undefined;
   if (!outcome?.entitlementFailed || !GENERIC_MODEL_FAILURE.test(text.trim())) return;
