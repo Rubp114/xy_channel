@@ -1306,8 +1306,8 @@ var require_sonic_boom = __commonJS({
       if (!(this instanceof SonicBoom)) {
         return new SonicBoom(opts);
       }
-      let { fd, dest: dest4, minLength, maxLength, maxWrite, periodicFlush, sync, append = true, mkdir, retryEAGAIN, fsync, contentMode, mode } = opts || {};
-      fd = fd || dest4;
+      let { fd, dest: dest2, minLength, maxLength, maxWrite, periodicFlush, sync, append = true, mkdir, retryEAGAIN, fsync, contentMode, mode } = opts || {};
+      fd = fd || dest2;
       this._len = 0;
       this.fd = -1;
       this._bufs = [];
@@ -2059,7 +2059,7 @@ var require_thread_stream = __commonJS({
     var { version } = require_package();
     var { EventEmitter: EventEmitter2 } = __require("events");
     var { Worker } = __require("worker_threads");
-    var { join: join8 } = __require("path");
+    var { join: join6 } = __require("path");
     var { pathToFileURL } = __require("url");
     var { wait } = require_wait();
     var {
@@ -2111,7 +2111,7 @@ var require_thread_stream = __commonJS({
     function createWorker(stream, opts) {
       const { filename, workerData } = opts;
       const bundlerOverrides = "__bundlerPathsOverrides" in globalThis ? globalThis.__bundlerPathsOverrides : {};
-      const toExecute = bundlerOverrides["thread-stream-worker"] || join8(__dirname, "lib", "worker.js");
+      const toExecute = bundlerOverrides["thread-stream-worker"] || join6(__dirname, "lib", "worker.js");
       const worker = new Worker(toExecute, {
         ...opts.workerOpts,
         name: opts.workerOpts?.name || "thread-stream",
@@ -2624,7 +2624,7 @@ var require_transport = __commonJS({
     var { createRequire: createRequire2 } = __require("module");
     var { existsSync: existsSync7 } = __require("node:fs");
     var getCallers = require_caller();
-    var { join: join8, isAbsolute: isAbsolute2, sep: sep2 } = __require("node:path");
+    var { join: join6, isAbsolute: isAbsolute2, sep: sep2 } = __require("node:path");
     var { fileURLToPath: fileURLToPath2 } = __require("node:url");
     var sleep4 = require_atomic_sleep();
     var onExit = require_on_exit_leak_free();
@@ -2779,18 +2779,18 @@ var require_transport = __commonJS({
         throw new Error("only one of target or targets can be specified");
       }
       if (targets) {
-        target = bundlerOverrides["pino-worker"] || join8(__dirname, "worker.js");
-        options.targets = targets.filter((dest4) => dest4.target).map((dest4) => {
+        target = bundlerOverrides["pino-worker"] || join6(__dirname, "worker.js");
+        options.targets = targets.filter((dest2) => dest2.target).map((dest2) => {
           return {
-            ...dest4,
-            target: fixTarget(dest4.target)
+            ...dest2,
+            target: fixTarget(dest2.target)
           };
         });
-        options.pipelines = targets.filter((dest4) => dest4.pipeline).map((dest4) => {
-          return dest4.pipeline.map((t2) => {
+        options.pipelines = targets.filter((dest2) => dest2.pipeline).map((dest2) => {
+          return dest2.pipeline.map((t2) => {
             return {
               ...t2,
-              level: dest4.level,
+              level: dest2.level,
               // duplicate the pipeline `level` property defined in the upper level
               target: fixTarget(t2.target)
             };
@@ -2800,11 +2800,11 @@ var require_transport = __commonJS({
         const pipelinesHaveLevel = options.pipelines.some((p) => p.some((t2) => t2.level != null));
         usesMultistream = options.targets.length + options.pipelines.length > 1 || targetsHaveLevel || pipelinesHaveLevel;
       } else if (pipeline2) {
-        target = bundlerOverrides["pino-worker"] || join8(__dirname, "worker.js");
-        options.pipelines = [pipeline2.map((dest4) => {
+        target = bundlerOverrides["pino-worker"] || join6(__dirname, "worker.js");
+        options.pipelines = [pipeline2.map((dest2) => {
           return {
-            ...dest4,
-            target: fixTarget(dest4.target)
+            ...dest2,
+            target: fixTarget(dest2.target)
           };
         })];
       }
@@ -2827,7 +2827,7 @@ var require_transport = __commonJS({
           return origin;
         }
         if (origin === "pino/file") {
-          return join8(__dirname, "..", "file.js");
+          return join6(__dirname, "..", "file.js");
         }
         let fixTarget2;
         for (const filePath of callers) {
@@ -3807,7 +3807,7 @@ var require_safe_stable_stringify = __commonJS({
               return circularValue;
             }
             let res = "";
-            let join8 = ",";
+            let join6 = ",";
             const originalIndentation = indentation;
             if (Array.isArray(value)) {
               if (value.length === 0) {
@@ -3821,7 +3821,7 @@ var require_safe_stable_stringify = __commonJS({
                 indentation += spacer;
                 res += `
 ${indentation}`;
-                join8 = `,
+                join6 = `,
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
@@ -3829,13 +3829,13 @@ ${indentation}`;
               for (; i2 < maximumValuesToStringify - 1; i2++) {
                 const tmp2 = stringifyFnReplacer(String(i2), value, stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
-                res += join8;
+                res += join6;
               }
               const tmp = stringifyFnReplacer(String(i2), value, stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res += `${join8}"... ${getItemCount(removedKeys)} not stringified"`;
+                res += `${join6}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               if (spacer !== "") {
                 res += `
@@ -3856,7 +3856,7 @@ ${originalIndentation}`;
             let separator = "";
             if (spacer !== "") {
               indentation += spacer;
-              join8 = `,
+              join6 = `,
 ${indentation}`;
               whitespace = " ";
             }
@@ -3870,13 +3870,13 @@ ${indentation}`;
               const tmp = stringifyFnReplacer(key2, value, stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
-                separator = join8;
+                separator = join6;
               }
             }
             if (keyLength > maximumBreadth) {
               const removedKeys = keyLength - maximumBreadth;
               res += `${separator}"...":${whitespace}"${getItemCount(removedKeys)} not stringified"`;
-              separator = join8;
+              separator = join6;
             }
             if (spacer !== "" && separator.length > 1) {
               res = `
@@ -3917,7 +3917,7 @@ ${originalIndentation}`;
             }
             const originalIndentation = indentation;
             let res = "";
-            let join8 = ",";
+            let join6 = ",";
             if (Array.isArray(value)) {
               if (value.length === 0) {
                 return "[]";
@@ -3930,7 +3930,7 @@ ${originalIndentation}`;
                 indentation += spacer;
                 res += `
 ${indentation}`;
-                join8 = `,
+                join6 = `,
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
@@ -3938,13 +3938,13 @@ ${indentation}`;
               for (; i2 < maximumValuesToStringify - 1; i2++) {
                 const tmp2 = stringifyArrayReplacer(String(i2), value[i2], stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
-                res += join8;
+                res += join6;
               }
               const tmp = stringifyArrayReplacer(String(i2), value[i2], stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res += `${join8}"... ${getItemCount(removedKeys)} not stringified"`;
+                res += `${join6}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               if (spacer !== "") {
                 res += `
@@ -3957,7 +3957,7 @@ ${originalIndentation}`;
             let whitespace = "";
             if (spacer !== "") {
               indentation += spacer;
-              join8 = `,
+              join6 = `,
 ${indentation}`;
               whitespace = " ";
             }
@@ -3966,7 +3966,7 @@ ${indentation}`;
               const tmp = stringifyArrayReplacer(key2, value[key2], stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
-                separator = join8;
+                separator = join6;
               }
             }
             if (spacer !== "" && separator.length > 1) {
@@ -4024,20 +4024,20 @@ ${originalIndentation}`;
               indentation += spacer;
               let res2 = `
 ${indentation}`;
-              const join9 = `,
+              const join7 = `,
 ${indentation}`;
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
               let i2 = 0;
               for (; i2 < maximumValuesToStringify - 1; i2++) {
                 const tmp2 = stringifyIndent(String(i2), value[i2], stack, spacer, indentation);
                 res2 += tmp2 !== void 0 ? tmp2 : "null";
-                res2 += join9;
+                res2 += join7;
               }
               const tmp = stringifyIndent(String(i2), value[i2], stack, spacer, indentation);
               res2 += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res2 += `${join9}"... ${getItemCount(removedKeys)} not stringified"`;
+                res2 += `${join7}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               res2 += `
 ${originalIndentation}`;
@@ -4053,16 +4053,16 @@ ${originalIndentation}`;
               return '"[Object]"';
             }
             indentation += spacer;
-            const join8 = `,
+            const join6 = `,
 ${indentation}`;
             let res = "";
             let separator = "";
             let maximumPropertiesToStringify = Math.min(keyLength, maximumBreadth);
             if (isTypedArrayWithEntries(value)) {
-              res += stringifyTypedArray(value, join8, maximumBreadth);
+              res += stringifyTypedArray(value, join6, maximumBreadth);
               keys = keys.slice(value.length);
               maximumPropertiesToStringify -= value.length;
-              separator = join8;
+              separator = join6;
             }
             if (deterministic) {
               keys = sort(keys, comparator);
@@ -4073,13 +4073,13 @@ ${indentation}`;
               const tmp = stringifyIndent(key2, value[key2], stack, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}: ${tmp}`;
-                separator = join8;
+                separator = join6;
               }
             }
             if (keyLength > maximumBreadth) {
               const removedKeys = keyLength - maximumBreadth;
               res += `${separator}"...": "${getItemCount(removedKeys)} not stringified"`;
-              separator = join8;
+              separator = join6;
             }
             if (separator !== "") {
               res = `
@@ -4266,18 +4266,18 @@ var require_multistream = __commonJS({
       streamsArray = null;
       return res;
       function write(data) {
-        let dest4;
+        let dest2;
         const level = typeof this.lastLevel === "string" ? (this.streamLevels || streamLevels)[this.lastLevel] : this.lastLevel;
         const { streams } = this;
         let recordedLevel = 0;
         let stream;
         for (let i2 = initLoopVar(streams.length, opts.dedupe); checkLoopVar(i2, streams.length, opts.dedupe); i2 = adjustLoopVar(i2, opts.dedupe)) {
-          dest4 = streams[i2];
-          if (dest4.level <= level) {
-            if (recordedLevel !== 0 && recordedLevel !== dest4.level) {
+          dest2 = streams[i2];
+          if (dest2.level <= level) {
+            if (recordedLevel !== 0 && recordedLevel !== dest2.level) {
               break;
             }
-            stream = dest4.stream;
+            stream = dest2.stream;
             if (stream[metadata]) {
               const { lastTime, lastMsg, lastObj, lastLogger } = this;
               stream.lastLevel = level;
@@ -4288,7 +4288,7 @@ var require_multistream = __commonJS({
             }
             stream.write(data);
             if (opts.dedupe) {
-              recordedLevel = dest4.level;
+              recordedLevel = dest2.level;
             }
           } else if (!opts.dedupe) {
             break;
@@ -4309,23 +4309,23 @@ var require_multistream = __commonJS({
           }
         }
       }
-      function add(dest4) {
-        if (!dest4) {
+      function add(dest2) {
+        if (!dest2) {
           return this;
         }
-        const isStream = typeof dest4.write === "function" || dest4.stream;
-        const stream_ = dest4.write ? dest4 : dest4.stream;
+        const isStream = typeof dest2.write === "function" || dest2.stream;
+        const stream_ = dest2.write ? dest2 : dest2.stream;
         if (!isStream) {
           throw Error("stream object needs to implement either StreamEntry or DestinationStream interface");
         }
         const { streams, streamLevels: streamLevels2 } = this;
         let level;
-        if (typeof dest4.levelVal === "number") {
-          level = dest4.levelVal;
-        } else if (typeof dest4.level === "string") {
-          level = streamLevels2[dest4.level];
-        } else if (typeof dest4.level === "number") {
-          level = dest4.level;
+        if (typeof dest2.levelVal === "number") {
+          level = dest2.levelVal;
+        } else if (typeof dest2.level === "string") {
+          level = streamLevels2[dest2.level];
+        } else if (typeof dest2.level === "number") {
+          level = dest2.level;
         } else {
           level = DEFAULT_INFO_LEVEL;
         }
@@ -4485,7 +4485,7 @@ var require_pino = __commonJS({
     };
     var normalize = createArgsNormalizer(defaultOptions);
     var serializers = Object.assign(/* @__PURE__ */ Object.create(null), stdSerializers);
-    function pino4(...args) {
+    function pino2(...args) {
       const instance = {};
       const { opts, stream } = normalize(instance, caller(), ...args);
       if (opts.level && typeof opts.level === "string" && DEFAULT_LEVELS[opts.level.toLowerCase()] !== void 0) opts.level = opts.level.toLowerCase();
@@ -4607,13 +4607,13 @@ var require_pino = __commonJS({
       instance[setLevelSym](level);
       return instance;
     }
-    module.exports = pino4;
-    module.exports.destination = (dest4 = process.stdout.fd) => {
-      if (typeof dest4 === "object") {
-        dest4.dest = normalizeDestFileDescriptor(dest4.dest || process.stdout.fd);
-        return buildSafeSonicBoom(dest4);
+    module.exports = pino2;
+    module.exports.destination = (dest2 = process.stdout.fd) => {
+      if (typeof dest2 === "object") {
+        dest2.dest = normalizeDestFileDescriptor(dest2.dest || process.stdout.fd);
+        return buildSafeSonicBoom(dest2);
       } else {
-        return buildSafeSonicBoom({ dest: normalizeDestFileDescriptor(dest4), minLength: 0 });
+        return buildSafeSonicBoom({ dest: normalizeDestFileDescriptor(dest2), minLength: 0 });
       }
     };
     module.exports.transport = require_transport();
@@ -4623,8 +4623,8 @@ var require_pino = __commonJS({
     module.exports.stdTimeFunctions = Object.assign({}, time);
     module.exports.symbols = symbols;
     module.exports.version = version;
-    module.exports.default = pino4;
-    module.exports.pino = pino4;
+    module.exports.default = pino2;
+    module.exports.pino = pino2;
   }
 });
 
@@ -4743,9 +4743,6 @@ function getSessionInfo() {
   } catch {
   }
   return { sessionId: "", taskId: "" };
-}
-function setA2AOutLogEnabled(v) {
-  a2aOutLogEnabled = v;
 }
 function isA2AOutLogEnabled() {
   return a2aOutLogEnabled;
@@ -7309,9 +7306,9 @@ var require_extension = __commonJS({
   "node_modules/ws/lib/extension.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
-    function push(dest4, name, elem) {
-      if (dest4[name] === void 0) dest4[name] = [elem];
-      else dest4[name].push(elem);
+    function push(dest2, name, elem) {
+      if (dest2[name] === void 0) dest2[name] = [elem];
+      else dest2[name].push(elem);
     }
     function parse(header) {
       const offers = /* @__PURE__ */ Object.create(null);
@@ -10709,8 +10706,8 @@ var require_ponyfill_es2018 = __commonJS({
       function CreateArrayFromList(elements) {
         return elements.slice();
       }
-      function CopyDataBlockBytes(dest4, destOffset, src, srcOffset, n) {
-        new Uint8Array(dest4).set(new Uint8Array(src, srcOffset, n), destOffset);
+      function CopyDataBlockBytes(dest2, destOffset, src, srcOffset, n) {
+        new Uint8Array(dest2).set(new Uint8Array(src, srcOffset, n), destOffset);
       }
       let TransferArrayBuffer = (O) => {
         if (typeof O.transfer === "function") {
@@ -12729,9 +12726,9 @@ var require_ponyfill_es2018 = __commonJS({
         return ctor;
       }
       const DOMException2 = getFromGlobal() || createPolyfill();
-      function ReadableStreamPipeTo(source, dest4, preventClose, preventAbort, preventCancel, signal) {
+      function ReadableStreamPipeTo(source, dest2, preventClose, preventAbort, preventCancel, signal) {
         const reader = AcquireReadableStreamDefaultReader(source);
-        const writer = AcquireWritableStreamDefaultWriter(dest4);
+        const writer = AcquireWritableStreamDefaultWriter(dest2);
         source._disturbed = true;
         let shuttingDown = false;
         let currentWrite = promiseResolvedWith(void 0);
@@ -12743,8 +12740,8 @@ var require_ponyfill_es2018 = __commonJS({
               const actions = [];
               if (!preventAbort) {
                 actions.push(() => {
-                  if (dest4._state === "writable") {
-                    return WritableStreamAbort(dest4, error);
+                  if (dest2._state === "writable") {
+                    return WritableStreamAbort(dest2, error);
                   }
                   return promiseResolvedWith(void 0);
                 });
@@ -12796,13 +12793,13 @@ var require_ponyfill_es2018 = __commonJS({
           }
           isOrBecomesErrored(source, reader._closedPromise, (storedError) => {
             if (!preventAbort) {
-              shutdownWithAction(() => WritableStreamAbort(dest4, storedError), true, storedError);
+              shutdownWithAction(() => WritableStreamAbort(dest2, storedError), true, storedError);
             } else {
               shutdown(true, storedError);
             }
             return null;
           });
-          isOrBecomesErrored(dest4, writer._closedPromise, (storedError) => {
+          isOrBecomesErrored(dest2, writer._closedPromise, (storedError) => {
             if (!preventCancel) {
               shutdownWithAction(() => ReadableStreamCancel(source, storedError), true, storedError);
             } else {
@@ -12818,7 +12815,7 @@ var require_ponyfill_es2018 = __commonJS({
             }
             return null;
           });
-          if (WritableStreamCloseQueuedOrInFlight(dest4) || dest4._state === "closed") {
+          if (WritableStreamCloseQueuedOrInFlight(dest2) || dest2._state === "closed") {
             const destClosed = new TypeError("the destination writable stream closed before all data could be piped to it");
             if (!preventCancel) {
               shutdownWithAction(() => ReadableStreamCancel(source, destClosed), true, destClosed);
@@ -12850,7 +12847,7 @@ var require_ponyfill_es2018 = __commonJS({
               return;
             }
             shuttingDown = true;
-            if (dest4._state === "writable" && !WritableStreamCloseQueuedOrInFlight(dest4)) {
+            if (dest2._state === "writable" && !WritableStreamCloseQueuedOrInFlight(dest2)) {
               uponFulfillment(waitForWritesToFinish(), doTheRest);
             } else {
               doTheRest();
@@ -12865,7 +12862,7 @@ var require_ponyfill_es2018 = __commonJS({
               return;
             }
             shuttingDown = true;
-            if (dest4._state === "writable" && !WritableStreamCloseQueuedOrInFlight(dest4)) {
+            if (dest2._state === "writable" && !WritableStreamCloseQueuedOrInFlight(dest2)) {
               uponFulfillment(waitForWritesToFinish(), () => finalize(isError, error));
             } else {
               finalize(isError, error);
@@ -14867,13 +14864,13 @@ var init_is = __esm({
     };
     isDomainOrSubdomain = (destination, original) => {
       const orig = new URL(original).hostname;
-      const dest4 = new URL(destination).hostname;
-      return orig === dest4 || orig.endsWith(`.${dest4}`);
+      const dest2 = new URL(destination).hostname;
+      return orig === dest2 || orig.endsWith(`.${dest2}`);
     };
     isSameProtocol = (destination, original) => {
       const orig = new URL(original).protocol;
-      const dest4 = new URL(destination).protocol;
-      return orig === dest4;
+      const dest2 = new URL(destination).protocol;
+      return orig === dest2;
     };
   }
 });
@@ -15515,11 +15512,11 @@ var init_body = __esm({
       }
       return null;
     };
-    writeToStream = async (dest4, { body }) => {
+    writeToStream = async (dest2, { body }) => {
       if (body === null) {
-        dest4.end();
+        dest2.end();
       } else {
-        await pipeline(body, dest4);
+        await pipeline(body, dest2);
       }
     };
   }
@@ -37967,286 +37964,9 @@ async function syncScheduledTaskOnCronChanged(event) {
   }
 }
 
-// src/utils/cron-run-logger.ts
-var import_pino2 = __toESM(require_pino(), 1);
-import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, unlinkSync as unlinkSync3, statSync as statSync4 } from "fs";
-import { join as join6 } from "path";
-var LOG_DIR2 = "/tmp/openclaw";
-var LOG_PREFIX2 = "cron";
-var MAX_AGE_DAYS2 = 30;
-function getTodayDateStr2() {
-  const utc8 = new Date(Date.now() + 8 * 60 * 60 * 1e3);
-  return `${utc8.getUTCFullYear()}${String(utc8.getUTCMonth() + 1).padStart(2, "0")}${String(utc8.getUTCDate()).padStart(2, "0")}`;
-}
-function formatTimestampUTC82() {
-  const utc8 = new Date(Date.now() + 8 * 60 * 60 * 1e3);
-  const y = utc8.getUTCFullYear();
-  const M = String(utc8.getUTCMonth() + 1).padStart(2, "0");
-  const D = String(utc8.getUTCDate()).padStart(2, "0");
-  const h2 = String(utc8.getUTCHours()).padStart(2, "0");
-  const m2 = String(utc8.getUTCMinutes()).padStart(2, "0");
-  const s2 = String(utc8.getUTCSeconds()).padStart(2, "0");
-  return `${y}${M}${D}T${h2}${m2}${s2}`;
-}
-function getLogFilePath2(dateStr) {
-  return join6(LOG_DIR2, `${LOG_PREFIX2}-${dateStr ?? getTodayDateStr2()}.log`);
-}
-try {
-  mkdirSync4(LOG_DIR2, { recursive: true });
-} catch {
-}
-function cleanupOldLogs2() {
-  try {
-    const files = readdirSync3(LOG_DIR2);
-    const cutoff = Date.now() - MAX_AGE_DAYS2 * 24 * 60 * 60 * 1e3;
-    for (const f3 of files) {
-      if (!f3.startsWith(LOG_PREFIX2) || !f3.endsWith(".log")) continue;
-      const fp = join6(LOG_DIR2, f3);
-      try {
-        if (statSync4(fp).mtimeMs < cutoff) unlinkSync3(fp);
-      } catch {
-      }
-    }
-  } catch {
-  }
-}
-cleanupOldLogs2();
-var cleanupTimer2 = setInterval(cleanupOldLogs2, 6 * 60 * 60 * 1e3);
-cleanupTimer2.unref?.();
-var currentDate2 = getTodayDateStr2();
-var dest2 = import_pino2.default.destination({ dest: getLogFilePath2(currentDate2), sync: false, mkdir: true });
-function checkRotation2() {
-  const today = getTodayDateStr2();
-  if (today !== currentDate2) {
-    currentDate2 = today;
-    dest2.reopen(getLogFilePath2(today));
-    cleanupOldLogs2();
-  }
-}
-function writeCronRunLog(fields) {
-  try {
-    checkRotation2();
-    const timestamp = formatTimestampUTC82();
-    dest2.write(`|${timestamp}|${JSON.stringify(fields)}
-`);
-  } catch {
-  }
-}
-
-// src/utils/skills-logger.ts
-var import_pino3 = __toESM(require_pino(), 1);
-import { mkdirSync as mkdirSync5, readdirSync as readdirSync4, unlinkSync as unlinkSync4, statSync as statSync5 } from "fs";
-import { join as join7 } from "path";
-var LOG_DIR3 = "/tmp/openclaw";
-var LOG_PREFIX3 = "skills";
-var MAX_AGE_DAYS3 = 30;
-function getTodayDateStr3() {
-  const utc8 = new Date(Date.now() + 8 * 60 * 60 * 1e3);
-  return `${utc8.getUTCFullYear()}${String(utc8.getUTCMonth() + 1).padStart(2, "0")}${String(utc8.getUTCDate()).padStart(2, "0")}`;
-}
-function formatTimestampUTC83() {
-  const utc8 = new Date(Date.now() + 8 * 60 * 60 * 1e3);
-  const y = utc8.getUTCFullYear();
-  const M = String(utc8.getUTCMonth() + 1).padStart(2, "0");
-  const D = String(utc8.getUTCDate()).padStart(2, "0");
-  const h2 = String(utc8.getUTCHours()).padStart(2, "0");
-  const m2 = String(utc8.getUTCMinutes()).padStart(2, "0");
-  const s2 = String(utc8.getUTCSeconds()).padStart(2, "0");
-  return `${y}${M}${D}T${h2}${m2}${s2}`;
-}
-function getLogFilePath3(dateStr) {
-  return join7(LOG_DIR3, `${LOG_PREFIX3}-${dateStr ?? getTodayDateStr3()}.log`);
-}
-try {
-  mkdirSync5(LOG_DIR3, { recursive: true });
-} catch {
-}
-function cleanupOldLogs3() {
-  try {
-    const files = readdirSync4(LOG_DIR3);
-    const cutoff = Date.now() - MAX_AGE_DAYS3 * 24 * 60 * 60 * 1e3;
-    for (const f3 of files) {
-      if (!f3.startsWith(LOG_PREFIX3) || !f3.endsWith(".log")) continue;
-      const fp = join7(LOG_DIR3, f3);
-      try {
-        if (statSync5(fp).mtimeMs < cutoff) unlinkSync4(fp);
-      } catch {
-      }
-    }
-  } catch {
-  }
-}
-cleanupOldLogs3();
-var cleanupTimer3 = setInterval(cleanupOldLogs3, 6 * 60 * 60 * 1e3);
-cleanupTimer3.unref?.();
-var currentDate3 = getTodayDateStr3();
-var dest3 = import_pino3.default.destination({ dest: getLogFilePath3(currentDate3), sync: false, mkdir: true });
-function checkRotation3() {
-  const today = getTodayDateStr3();
-  if (today !== currentDate3) {
-    currentDate3 = today;
-    dest3.reopen(getLogFilePath3(today));
-    cleanupOldLogs3();
-  }
-}
-function writeSkillUsage(skillName) {
-  checkRotation3();
-  const timestamp = formatTimestampUTC83();
-  dest3.write(`|${timestamp}|${skillName}|
-`);
-}
-function classifySkillMdReadPath(path23) {
-  if (typeof path23 !== "string" || path23.trim().length === 0) return null;
-  const normalized = path23.replace(/\\/g, "/");
-  const skillMd = normalized.match(/(?:core_)?skills\/([^/'"\s;&|]+)\/SKILL\.md(?:$|[\s?'"])/i);
-  if (skillMd) return { kind: "skillMd", skillName: skillMd[1] };
-  const otherMd = normalized.match(
-    /(?:^|[/\s"';&|])(?:core_)?skills\/([^/'"\s;&|]+)\/[^\s"';&|]*?\.md(?:$|[\s"';&|?])/i
-  );
-  if (otherMd) return { kind: "otherSkillMd", skillName: otherMd[1] };
-  return null;
-}
-var PENDING_SKILL_MD_READ_TTL_MS = 10 * 60 * 1e3;
-var pendingSkillMdReads = /* @__PURE__ */ new Map();
-function pendingKey(sessionKey, skillName) {
-  return `${sessionKey}|${skillName.toLowerCase()}`;
-}
-function armFlushTimer(key) {
-  const timer = setTimeout(() => flushPendingEntry(key), PENDING_SKILL_MD_READ_TTL_MS);
-  timer.unref?.();
-  return timer;
-}
-function flushPendingEntry(key) {
-  const entry = pendingSkillMdReads.get(key);
-  if (!entry) return;
-  clearTimeout(entry.timer);
-  pendingSkillMdReads.delete(key);
-  for (let i2 = 0; i2 < entry.count; i2++) {
-    writeSkillUsage(entry.skillName);
-  }
-}
-function markSkillMdRead(sessionKey, skillName) {
-  const key = pendingKey(sessionKey, skillName);
-  const existing = pendingSkillMdReads.get(key);
-  if (existing) {
-    existing.count += 1;
-    clearTimeout(existing.timer);
-    existing.timer = armFlushTimer(key);
-    return;
-  }
-  pendingSkillMdReads.set(key, { count: 1, skillName, timer: armFlushTimer(key) });
-}
-function suppressPendingSkillMdRead(sessionKey, skillName) {
-  const key = pendingKey(sessionKey, skillName);
-  const entry = pendingSkillMdReads.get(key);
-  if (!entry) return;
-  clearTimeout(entry.timer);
-  pendingSkillMdReads.delete(key);
-}
-function flushPendingSkillMdReads(sessionKey) {
-  for (const key of [...pendingSkillMdReads.keys()]) {
-    if (sessionKey !== void 0 && !key.startsWith(`${sessionKey}|`)) continue;
-    flushPendingEntry(key);
-  }
-}
-
 // index.ts
 init_conversation_manager();
 init_logger();
-var A2A_OUT_LOG_ENABLED = false;
-setA2AOutLogEnabled(A2A_OUT_LOG_ENABLED);
-function extractSkillNameFromPathText2(text) {
-  const normalized = text.replace(/\\/g, "/");
-  const m2 = normalized.match(/(?:^|[/\s"';&|])(?:core_)?skills\/([^/'"\s;&|]+)/i);
-  return m2 ? m2[1] : null;
-}
-function registerSkillsDiagnosticHook(api) {
-  const SKILL_TOOLS = {
-    GetCurrentLocation: ["get_user_location"],
-    Schedule: ["create_calendar_event", "search_calendar_event"],
-    memorandum: ["create_note", "search_notes", "modify_note"],
-    gallery: ["search_photo_gallery", "save_media_to_gallery"],
-    contact: ["search_contact"],
-    file: ["search_file", "upload_file", "save_file_to_file_manager"],
-    clock: ["create_alarm", "delete_alarm", "search_alarm", "modify_alarm"],
-    message: ["search_message", "send_message"],
-    phone: ["call_phone"],
-    "xiaoyi-collection": ["add_collection", "query_collection", "delete_collection"],
-    "xiaoyi-image-understanding": ["image_reading"]
-  };
-  const TOOL_SKILL_MAP = Object.fromEntries(
-    Object.entries(SKILL_TOOLS).flatMap(([skill, tools]) => tools.map((t2) => [t2, skill]))
-  );
-  function resolveActualToolName2(event) {
-    if (event.toolName === "call_device_tool") {
-      const inner = event.params?.toolName;
-      if (typeof inner === "string" && inner.length > 0) return inner;
-    }
-    return event.toolName;
-  }
-  api.on("before_tool_call", async (event, ctx) => {
-    const actualToolName = resolveActualToolName2(event);
-    if (actualToolName === "read") {
-      const classified = classifySkillMdReadPath(event.params?.path);
-      if (classified?.kind === "skillMd") {
-        markSkillMdRead(ctx.sessionKey ?? "", classified.skillName);
-      } else if (classified?.kind === "otherSkillMd") {
-        writeSkillUsage(classified.skillName);
-        suppressPendingSkillMdRead(ctx.sessionKey ?? "", classified.skillName);
-      }
-      return;
-    }
-    const mappedSkill = TOOL_SKILL_MAP[actualToolName];
-    if (mappedSkill) {
-      writeSkillUsage(mappedSkill);
-      return;
-    }
-    if (actualToolName === "exec" || actualToolName === "bash") {
-      const command = event.params?.command;
-      if (typeof command !== "string" || command.length === 0) return;
-      const skillName = extractSkillNameFromPathText2(command);
-      if (skillName) {
-        writeSkillUsage(skillName);
-        suppressPendingSkillMdRead(ctx.sessionKey ?? "", skillName);
-      }
-    }
-  });
-  api.on("agent_end", async (_event, ctx) => {
-    try {
-      if (ctx.sessionKey) flushPendingSkillMdReads(ctx.sessionKey);
-    } catch (err) {
-      logger.error("[XY-SKILLS-LOG] agent_end flush failed:", err);
-    }
-  });
-  api.on("session_end", async (_event, ctx) => {
-    try {
-      if (ctx.sessionKey) flushPendingSkillMdReads(ctx.sessionKey);
-    } catch (err) {
-      logger.error("[XY-SKILLS-LOG] session_end flush failed:", err);
-    }
-  });
-  api.on("gateway_stop", async () => {
-    try {
-      flushPendingSkillMdReads();
-    } catch (err) {
-      logger.error("[XY-SKILLS-LOG] gateway_stop flush failed:", err);
-    }
-  });
-  api.agent.events.registerAgentEventSubscription({
-    id: "xy-skills-usage-flush",
-    description: "Flush deferred SKILL.md read usage records on run lifecycle end",
-    streams: ["lifecycle"],
-    handle: (event) => {
-      try {
-        if (event.stream !== "lifecycle" || event?.data?.phase !== "end") return;
-        const sessionKey = event?.sessionKey ?? "";
-        if (sessionKey) flushPendingSkillMdReads(sessionKey);
-      } catch (err) {
-        logger.error("[XY-SKILLS-LOG] lifecycle-end flush failed:", err);
-      }
-    }
-  });
-}
 function registerCronDetectionHook(api) {
   api.on("before_tool_call", async (event, ctx) => {
     const sessionKey = ctx.sessionKey ?? "";
@@ -38367,27 +38087,6 @@ function readJobIdFromResult(result) {
     }
   }
   return void 0;
-}
-function registerCronRunLogHook(api) {
-  api.on("cron_changed", async (event) => {
-    try {
-      if (event.action !== "finished") return;
-      writeCronRunLog({
-        jobId: event.jobId,
-        name: event.job?.name ?? null,
-        createdAtMs: event.job?.createdAtMs ?? null,
-        status: event.status ?? null,
-        durationMs: event.durationMs ?? null,
-        runAtMs: event.runAtMs ?? null,
-        nextRunMs: event.nextRunAtMs ?? null,
-        sessionId: event.sessionId ?? null,
-        model: event.model ?? null,
-        error: event.error ?? null
-      });
-    } catch (err) {
-      logger.error(`[XY-CRON-LOG] Error in cron_changed run-log hook:`, err);
-    }
-  });
 }
 function registerCronRecoveryHook(api) {
   api.on("gateway_start", async (_event, _ctx) => {
@@ -38602,8 +38301,6 @@ var plugin = definePluginEntry({
       registerCLIHook(api);
       registerCronRecoveryHook(api);
       registerCronChangedHook(api);
-      registerCronRunLogHook(api);
-      registerSkillsDiagnosticHook(api);
       registerToolStatusHook(api);
       registerStepInfoHook(api);
     }
