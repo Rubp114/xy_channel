@@ -4744,6 +4744,9 @@ function getSessionInfo() {
   }
   return { sessionId: "", taskId: "" };
 }
+function setA2AOutLogEnabled(v) {
+  a2aOutLogEnabled = v;
+}
 function isA2AOutLogEnabled() {
   return a2aOutLogEnabled;
 }
@@ -37054,6 +37057,8 @@ async function syncScheduledTaskOnCronChanged(event) {
 // index.ts
 init_conversation_manager();
 init_logger();
+var A2A_OUT_LOG_ENABLED = false;
+setA2AOutLogEnabled(A2A_OUT_LOG_ENABLED);
 function registerCronDetectionHook(api) {
   api.on("before_tool_call", async (event, ctx) => {
     const sessionKey = ctx.sessionKey ?? "";
