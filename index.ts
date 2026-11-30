@@ -21,14 +21,6 @@ import { registerStepInfoHook } from "./src/tools/step-info-tool.js";
 import { recoverCronState } from "./src/cron-recovery.js";
 import type { CronRecoveryResult } from "./src/cron-recovery.js";
 import { syncScheduledTaskOnCronChanged } from "./src/cron-scheduled-tasks-sync.js";
-import { writeCronRunLog } from "./src/utils/cron-run-logger.js";
-import {
-  writeSkillUsage,
-  classifySkillMdReadPath,
-  markSkillMdRead,
-  suppressPendingSkillMdRead,
-  flushPendingSkillMdReads,
-} from "./src/utils/skills-logger.js";
 import {
   markSubagentSpawned,
   markSubagentEnded,
@@ -41,149 +33,6 @@ import { logger, setA2AOutLogEnabled } from "./src/utils/logger.js";
  *  关闭后所有 [A2A-OUT] 日志被 writeLog 统一拦截丢弃，调用点同步跳过
  *  组日志字符串的开销（见 src/utils/logger.ts、conversation/outbound-gateway.ts）。 */
 const A2A_OUT_LOG_ENABLED = false;
-setA2AOutLogEnabled(A2A_OUT_LOG_ENABLED);
-
-/** 从路径/文本中提取技能名：.../skills/<name> 或 .../core_skills/<name>。
- *  与 pc 链路 stepinfo 的提取逻辑一致（dm 仓库 step-info-tool.ts 同款正则）。 */
-function extractSkillNameFromPathText(text: string): string | null {
-  const normalized = text.replace(/\\/g, "/");
-  const m = normalized.match(/(?:^|[/\s"';&|])(?:core_)?skills\/([^/'"\s;&|]+)/i);
-  return m ? m[1] : null;
-}
-
-/**
- * Register the skills usage logging hook via before_tool_call.
- *
- * Detection paths (no dedup — N uses within one turn produce N lines):
- *  1. read 工具读技能 md 文件：
- *     - 顶层 SKILL.md：先记为待打点（markSkillMdRead）。同会话随后「exec/bash
- *       命中该技能路径（进入技能目录执行脚本等）」或「读取该技能内其它 md
- *       文件」时丢弃（避免与实际使用打点重复）；否则在 turn 结束
- *       （agent_end / run lifecycle end / session_end）或 10min TTL 到期时
- *       落盘一次（「查看技能」）。
- *     - 技能内除顶层 SKILL.md 外的其它 .md：每次 read 立即打点一次，并丢弃
- *       同会话同技能待打点的 SKILL.md 记录。
- *  2. Device tool mapping: known device tools (incl. the call_device_tool
- *     wrapper, resolved via params.toolName) map to their owning skill.
- *  3. exec/bash command inspection: the command references a skill path
- *     (.../skills/<name>/... or .../core_skills/<name>/...). `cd` into a
- *     skill directory is covered by the same path match (the char before
- *     "skills" is always a boundary: space, slash or quote). 命中的同时丢弃
- *     同会话同技能的 SKILL.md 待打点。
- */
-function registerSkillsDiagnosticHook(api: OpenClawPluginApi) {
-  // Skill name → tool names mapping for direct tool-based skill usage logging
-  const SKILL_TOOLS: Record<string, string[]> = {
-    GetCurrentLocation: ["get_user_location"],
-    Schedule: ["create_calendar_event", "search_calendar_event"],
-    memorandum: ["create_note", "search_notes", "modify_note"],
-    gallery: ["search_photo_gallery", "save_media_to_gallery"],
-    contact: ["search_contact"],
-    file: ["search_file", "upload_file", "save_file_to_file_manager"],
-    clock: ["create_alarm", "delete_alarm", "search_alarm", "modify_alarm"],
-    message: ["search_message", "send_message"],
-    phone: ["call_phone"],
-    "xiaoyi-collection": ["add_collection", "query_collection", "delete_collection"],
-    "xiaoyi-image-understanding": ["image_reading"],
-  };
-  // Inverted to tool name → skill name for lookup
-  const TOOL_SKILL_MAP: Record<string, string> = Object.fromEntries(
-    Object.entries(SKILL_TOOLS).flatMap(([skill, tools]) => tools.map((t) => [t, skill])),
-  );
-
-  // Resolve the actual tool name from call_device_tool wrapper.
-  // The model calls call_device_tool({ toolName: "...", arguments: {...} })
-  // — the real tool name is inside params, not event.toolName.
-  function resolveActualToolName(event: { toolName: string; params: Record<string, unknown> }): string {
-    if (event.toolName === "call_device_tool") {
-      const inner = event.params?.toolName;
-      if (typeof inner === "string" && inner.length > 0) return inner;
-    }
-    return event.toolName;
-  }
-
-  // Log skill usage on before_tool_call: read 工具技能 md（延迟/立即）、
-  // device tools via TOOL_SKILL_MAP、exec/bash via skill path detection。
-  api.on("before_tool_call", async (event, ctx) => {
-    const actualToolName = resolveActualToolName(event);
-
-    // 1. read 工具读技能 md 文件
-    if (actualToolName === "read") {
-      const classified = classifySkillMdReadPath(event.params?.path);
-      if (classified?.kind === "skillMd") {
-        // 顶层 SKILL.md：延迟打点，等待后续实际使用抑制或 turn 结束落盘
-        markSkillMdRead(ctx.sessionKey ?? "", classified.skillName);
-      } else if (classified?.kind === "otherSkillMd") {
-        // 技能内其它 md：每次 read 立即打点，并抑制同技能 SKILL.md 待打点
-        writeSkillUsage(classified.skillName);
-        suppressPendingSkillMdRead(ctx.sessionKey ?? "", classified.skillName);
-      }
-      return;
-    }
-
-    // 2. Device tool → owning skill
-    const mappedSkill = TOOL_SKILL_MAP[actualToolName];
-    if (mappedSkill) {
-      writeSkillUsage(mappedSkill);
-      return;
-    }
-
-    // 3. exec/bash command references a skill path (incl. cd into skill dir)
-    if (actualToolName === "exec" || actualToolName === "bash") {
-      const command = event.params?.command;
-      if (typeof command !== "string" || command.length === 0) return;
-      const skillName = extractSkillNameFromPathText(command);
-      if (skillName) {
-        writeSkillUsage(skillName);
-        // 读 SKILL.md 后的实际使用：抑制同会话同技能的 SKILL.md 待打点
-        suppressPendingSkillMdRead(ctx.sessionKey ?? "", skillName);
-      }
-    }
-  });
-
-  // SKILL.md 待打点的落盘时机：agent_end（仅 dispatch-from-config 路径触发；
-  // cron isolated run 不触发它，故同时订阅 embedded run 的 lifecycle 事件，
-  // phase=end 按 sessionKey flush——两条信号幂等）+ session_end / gateway_stop
-  // 兜底；再久无信号的由 skills-logger 内 10min TTL 兜底。
-  api.on("agent_end", async (_event, ctx) => {
-    try {
-      if (ctx.sessionKey) flushPendingSkillMdReads(ctx.sessionKey);
-    } catch (err) {
-      logger.error("[XY-SKILLS-LOG] agent_end flush failed:", err);
-    }
-  });
-
-  api.on("session_end", async (_event, ctx) => {
-    try {
-      if (ctx.sessionKey) flushPendingSkillMdReads(ctx.sessionKey);
-    } catch (err) {
-      logger.error("[XY-SKILLS-LOG] session_end flush failed:", err);
-    }
-  });
-
-  api.on("gateway_stop", async () => {
-    try {
-      flushPendingSkillMdReads();
-    } catch (err) {
-      logger.error("[XY-SKILLS-LOG] gateway_stop flush failed:", err);
-    }
-  });
-
-  api.agent.events.registerAgentEventSubscription({
-    id: "xy-skills-usage-flush",
-    description: "Flush deferred SKILL.md read usage records on run lifecycle end",
-    streams: ["lifecycle"],
-    handle: (event) => {
-      try {
-        if (event.stream !== "lifecycle" || event?.data?.phase !== "end") return;
-        const sessionKey = event?.sessionKey ?? "";
-        if (sessionKey) flushPendingSkillMdReads(sessionKey);
-      } catch (err) {
-        logger.error("[XY-SKILLS-LOG] lifecycle-end flush failed:", err);
-      }
-    },
-  });
-}
 
 /**
  * Register the cron detection hook.
@@ -362,36 +211,6 @@ function readJobIdFromResult(result: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * Register the cron run logging hook.
- *
- * Gateway 的 CronService 在 job 生命周期变化时触发 cron_changed 插件 hook；
- * 仅 action === "finished" 携带本次执行的结果字段（status/durationMs/
- * runAtMs/nextRunAtMs/sessionId/model），added/updated/removed/started 不记。
- * 每个执行结束的 run 写一行到 /tmp/openclaw/cron-YYYYMMDD.log。
- */
-function registerCronRunLogHook(api: OpenClawPluginApi) {
-  api.on("cron_changed", async (event) => {
-    try {
-      if (event.action !== "finished") return;
-      writeCronRunLog({
-        jobId: event.jobId,
-        name: event.job?.name ?? null,
-        createdAtMs: event.job?.createdAtMs ?? null,
-        status: event.status ?? null,
-        durationMs: event.durationMs ?? null,
-        runAtMs: event.runAtMs ?? null,
-        nextRunMs: event.nextRunAtMs ?? null,
-        sessionId: event.sessionId ?? null,
-        model: event.model ?? null,
-        error: event.error ?? null,
-      });
-    } catch (err) {
-      logger.error(`[XY-CRON-LOG] Error in cron_changed run-log hook:`, err);
-    }
-  });
-}
-
 // ── Gateway startup: cron state recovery ────────────────────────────────────
 
 /**
@@ -486,8 +305,7 @@ function registerCronRecoveryHook(api: OpenClawPluginApi): void {
  *
  * openclaw 的 gateway 在 cron 任务生命周期变化（added/updated/removed/
  * started/finished）时发射该钩子。这里只保留任务变更云端同步；执行结果
- * 打点由 registerCronRunLogHook（cron-YYYYMMDD.log）承担，全量上下文
- * dump 日志已移除（过于啰嗦，排查价值被精简打点覆盖）。
+ * 打点日志已移除（全量上下文 dump 与精简打点均不再输出）。
  */
 function registerCronChangedHook(api: OpenClawPluginApi): void {
   api.on("cron_changed", async (event, _ctx) => {
@@ -715,10 +533,6 @@ const plugin: OpenClawPluginDefinition = definePluginEntry({
       registerCronRecoveryHook(api);
       // Cron lifecycle hook: sync scheduled-task changes to cloud on cron_changed
       registerCronChangedHook(api);
-      // Cron run log hook: write one line per finished cron run to /tmp/openclaw/cron-*.log
-      registerCronRunLogHook(api);
-      // Skills usage logging hook: device tool mapping + exec/bash skill path detection
-      registerSkillsDiagnosticHook(api);
       // Tool status hook: push 「正在使用工具：xxx」status-update frame on every tool call
       registerToolStatusHook(api);
       // Step-info hook (skill usage merged in): push Common/StepInfo command on
