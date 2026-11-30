@@ -8957,11 +8957,13 @@ var init_wrapper = __esm({
 });
 
 // src/transport/heartbeat.ts
-var HeartbeatManager;
+var CLOCK_JUMP_CHECK_INTERVAL_MS, CLOCK_JUMP_THRESHOLD_MS, HeartbeatManager;
 var init_heartbeat = __esm({
   "src/transport/heartbeat.ts"() {
     init_wrapper();
     init_logger();
+    CLOCK_JUMP_CHECK_INTERVAL_MS = 1e3;
+    CLOCK_JUMP_THRESHOLD_MS = 5e3;
     HeartbeatManager = class {
       constructor(ws, config, onTimeout, serverName = "unknown", logFn, errorFn, onHeartbeatSuccess) {
         this.ws = ws;
@@ -8980,6 +8982,10 @@ var init_heartbeat = __esm({
       intervalTimer = null;
       timeoutTimer = null;
       lastPongTime = 0;
+      // 时钟跳变探测器状态
+      clockJumpTimer = null;
+      lastWallMs = 0;
+      lastMonoNs = 0n;
       // Logging functions following feishu pattern
       log;
       error;
@@ -8998,8 +9004,17 @@ var init_heartbeat = __esm({
           this.onHeartbeatSuccess?.();
         });
         this.intervalTimer = setInterval(() => {
+          const gap = Date.now() - this.lastPongTime;
+          if (this.lastPongTime > 0 && gap > this.config.interval + this.config.timeout) {
+            this.error(
+              `Stale connection detected for ${this.serverName}: no pong for ${gap}ms (exceeds ${this.config.interval + this.config.timeout}ms), forcing reconnect`
+            );
+            this.onTimeout();
+            return;
+          }
           this.sendHeartbeat();
         }, this.config.interval);
+        this.startClockJumpDetector();
         this.log(`[DEBUG] Heartbeat started for ${this.serverName}: interval=${this.config.interval}ms`);
       }
       /**
@@ -9014,7 +9029,56 @@ var init_heartbeat = __esm({
           clearTimeout(this.timeoutTimer);
           this.timeoutTimer = null;
         }
+        this.stopClockJumpDetector();
         this.log(`[DEBUG] Heartbeat stopped for ${this.serverName}`);
+      }
+      /**
+       * 时钟跳变探测器（快照冻结/恢复场景）。
+       *
+       * Node/libuv 定时器基于单调时钟（CLOCK_MONOTONIC），VM 快照冻结期间
+       * 单调时钟停走，恢复后挂起的 interval 还需等完剩余延迟才触发——
+       * 30s 心跳 interval 意味着死链发现延迟 0-30s（本 tick 自身也是单调
+       * 定时器，恢复后最迟 ~1s 内触发，把发现延迟从 0-30s 压到 ~1s）。
+       *
+       * 每个 tick 对比墙钟（Date.now）与单调时钟（hrtime）的增量：
+       * 墙钟相对单调时钟前跳超过阈值，即判定进程刚从快照冻结中恢复：
+       * - 距上次 pong 已超一个心跳周期 → 直接判死链，立即 onTimeout 重连；
+       * - 否则连接可能仍存活，立即发一次心跳探测（timeout 兜底）。
+       */
+      startClockJumpDetector() {
+        this.stopClockJumpDetector();
+        this.lastWallMs = Date.now();
+        this.lastMonoNs = process.hrtime.bigint();
+        this.clockJumpTimer = setInterval(() => {
+          const nowWallMs = Date.now();
+          const nowMonoNs = process.hrtime.bigint();
+          const wallDeltaMs = nowWallMs - this.lastWallMs;
+          const monoDeltaMs = Number(nowMonoNs - this.lastMonoNs) / 1e6;
+          this.lastWallMs = nowWallMs;
+          this.lastMonoNs = nowMonoNs;
+          const jumpMs = wallDeltaMs - monoDeltaMs;
+          if (jumpMs <= CLOCK_JUMP_THRESHOLD_MS) return;
+          this.log(
+            `[CLOCK-JUMP] Wall clock jumped forward ${Math.round(jumpMs)}ms (wall +${Math.round(wallDeltaMs)}ms, mono +${Math.round(monoDeltaMs)}ms) \u2014 snapshot freeze/resume detected`
+          );
+          const gapMs = nowWallMs - this.lastPongTime;
+          if (this.lastPongTime > 0 && gapMs > this.config.interval + this.config.timeout) {
+            this.error(
+              `Stale connection detected for ${this.serverName} after clock jump: no pong for ${gapMs}ms (exceeds ${this.config.interval + this.config.timeout}ms), forcing reconnect`
+            );
+            this.onTimeout();
+          } else {
+            this.log(`[CLOCK-JUMP] Gap since last pong is ${gapMs}ms (within tolerance), sending immediate heartbeat probe`);
+            this.sendHeartbeat();
+          }
+        }, CLOCK_JUMP_CHECK_INTERVAL_MS);
+        this.clockJumpTimer.unref?.();
+      }
+      stopClockJumpDetector() {
+        if (this.clockJumpTimer) {
+          clearInterval(this.clockJumpTimer);
+          this.clockJumpTimer = null;
+        }
       }
       /**
        * Send a heartbeat ping.
@@ -9025,14 +9089,30 @@ var init_heartbeat = __esm({
           return;
         }
         try {
-          this.ws.send(this.config.message);
+          const message = typeof this.config.message === "function" ? this.config.message() : this.config.message;
+          this.ws.send(message);
           this.ws.ping();
+          if (this.timeoutTimer) {
+            clearTimeout(this.timeoutTimer);
+            this.timeoutTimer = null;
+          }
           this.timeoutTimer = setTimeout(() => {
             this.error(`Heartbeat timeout for ${this.serverName}`);
             this.onTimeout();
           }, this.config.timeout);
         } catch (error) {
           this.error(`Failed to send heartbeat for ${this.serverName}:`, error);
+        }
+      }
+      /**
+       * External notification of connection activity (e.g. app-level heartbeat response received).
+       * Updates liveness state and cancels the pending timeout timer.
+       */
+      notifyActivity() {
+        this.lastPongTime = Date.now();
+        if (this.timeoutTimer) {
+          clearTimeout(this.timeoutTimer);
+          this.timeoutTimer = null;
         }
       }
       /**
@@ -9389,13 +9469,35 @@ var init_websocket = __esm({
           }, 1e4);
         }
         this.startHeartbeat();
+        try {
+          if (this.ws && this.ws.readyState === wrapper_default.OPEN) {
+            this.ws.ping();
+            this.log("[WS-SEND] Immediate ping after init (liveness probe + early buffer flush)");
+          }
+        } catch (err) {
+          this.error("Failed to send immediate ping after init:", err);
+        }
+        try {
+          if (this.ws && this.ws.readyState === wrapper_default.OPEN) {
+            this.ws.send(
+              JSON.stringify({
+                msgType: "heartbeat",
+                agentId: this.config.agentId,
+                msgDetail: JSON.stringify({ timestamp: Date.now() })
+              })
+            );
+            this.log("[WS-SEND] Immediate app-level heartbeat after init (nudge server to flush pending)");
+          }
+        } catch (err) {
+          this.error("Failed to send immediate app-level heartbeat after init:", err);
+        }
       }
       /**
        * Start heartbeat.
        */
       startHeartbeat() {
         if (!this.ws) return;
-        const hostname = os.hostname();
+        this.heartbeat?.stop();
         const heartbeat = new HeartbeatManager(
           this.ws,
           {
@@ -9403,17 +9505,18 @@ var init_websocket = __esm({
             // 30 seconds
             timeout: 1e4,
             // 10 seconds
-            message: JSON.stringify({
+            // 工厂函数：每次发送时现拼，时间戳取当前值（修复旧时间戳被服务端丢弃的问题）
+            message: () => JSON.stringify({
               msgType: "heartbeat",
               agentId: this.config.agentId,
-              msgDetail: JSON.stringify({ timestamp: Date.now(), hostname })
+              msgDetail: JSON.stringify({ timestamp: Date.now() })
             })
           },
           () => {
             this.error("Heartbeat timeout, reconnecting...");
             if (this.ws && (this.ws.readyState === wrapper_default.OPEN || this.ws.readyState === wrapper_default.CONNECTING)) {
-              this.log("Closing connection due to heartbeat timeout");
-              this.ws.close();
+              this.log("Terminating connection due to heartbeat timeout");
+              this.ws.terminate();
             } else {
               this.reconnectServer();
             }
@@ -9421,7 +9524,7 @@ var init_websocket = __esm({
           "websocket",
           this.log,
           this.error,
-          this.onHealthEvent
+          () => this.handleHeartbeatActivity()
         );
         heartbeat.start();
         this.heartbeat = heartbeat;
@@ -9852,6 +9955,24 @@ ${part.text}`
         this.ws = null;
         if (!this.isShuttingDown) {
           this.reconnectServer();
+        }
+      }
+      /**
+       * Handle connection activity (protocol pong or app-level heartbeat response).
+       * Reports health and flushes the reconnect buffer early instead of waiting the full 10s.
+       */
+      handleHeartbeatActivity() {
+        this.onHealthEvent?.();
+        if (this.isBuffering && this.reconnectBufferTimer) {
+          clearTimeout(this.reconnectBufferTimer);
+          this.reconnectBufferTimer = null;
+          this.messageQueue.flush((msg) => {
+            if (this.ws && this.ws.readyState === wrapper_default.OPEN) {
+              this.ws.send(JSON.stringify(msg));
+            }
+          });
+          this.isBuffering = false;
+          this.log("[MessageQueue] Activity detected during buffer period, flushed queue early");
         }
       }
       /**

@@ -114,6 +114,11 @@ export declare class XYWebSocketManager extends EventEmitter {
      */
     private handleClose;
     /**
+     * Handle connection activity (protocol pong or app-level heartbeat response).
+     * Reports health and flushes the reconnect buffer early instead of waiting the full 10s.
+     */
+    private handleHeartbeatActivity;
+    /**
      * Handle connection error.
      */
     private handleError;
