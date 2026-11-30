@@ -33,6 +33,7 @@ import { logger, setA2AOutLogEnabled } from "./src/utils/logger.js";
  *  关闭后所有 [A2A-OUT] 日志被 writeLog 统一拦截丢弃，调用点同步跳过
  *  组日志字符串的开销（见 src/utils/logger.ts、conversation/outbound-gateway.ts）。 */
 const A2A_OUT_LOG_ENABLED = false;
+setA2AOutLogEnabled(A2A_OUT_LOG_ENABLED);
 
 /**
  * Register the cron detection hook.
