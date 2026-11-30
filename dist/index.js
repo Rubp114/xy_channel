@@ -4401,7 +4401,7 @@ var require_multistream = __commonJS({
 var require_pino = __commonJS({
   "node_modules/pino/pino.js"(exports, module) {
     "use strict";
-    var os16 = __require("node:os");
+    var os15 = __require("node:os");
     var stdSerializers = require_pino_std_serializers();
     var caller = require_caller();
     var redaction = require_redaction();
@@ -4449,7 +4449,7 @@ var require_pino = __commonJS({
     } = symbols;
     var { epochTime, nullTime } = time;
     var { pid } = process;
-    var hostname = os16.hostname();
+    var hostname = os15.hostname();
     var defaultErrorSerializer = stdSerializers.err;
     var defaultOptions = {
       level: "info",
@@ -17053,16 +17053,15 @@ async function sendWsFrame(params) {
         `[A2A-OUT] msgType=${outboundMessage.msgType}, agentId=${outboundMessage.agentId}, sessionId=${sessionId}, taskId=${taskId}, size=${outboundMessage.msgDetail.length}`
       );
       const commands = extractCommands(frame);
-      if (commands.some(isMemoryFileReadCommand)) {
-        log.log(`[A2A-OUT] msgDetail omitted for MemoryFileRead response`);
-        for (const command of commands) {
-          if (isMemoryFileReadCommand(command)) {
-            const answer = command.payload?.ans;
-            const contentBytes = typeof answer?.contentBytes === "number" && Number.isFinite(answer.contentBytes) ? answer.contentBytes : typeof answer?.content === "string" ? Buffer.byteLength(answer.content, "utf8") : 0;
-            log.log(`[A2A-OUT] action=MemoryFileRead, ok=${answer?.ok === true}, contentBytes=${contentBytes}`);
-          } else {
-            log.log(`[A2A-OUT] command=${JSON.stringify(command)}`);
-          }
+      const memoryFileReadCommands = commands.filter(isMemoryFileReadCommand);
+      if (memoryFileReadCommands.length > 0) {
+        for (const command of memoryFileReadCommands) {
+          const ans = command.payload?.ans;
+          const contentBytes = Number.isSafeInteger(ans?.contentBytes) ? ans.contentBytes : "none";
+          const errorCode = typeof ans?.errorCode === "string" ? ans.errorCode : "none";
+          log.log(
+            `[A2A-OUT] command action=MemoryFileRead, ok=${ans?.ok === true}, contentBytes=${contentBytes}, errorCode=${errorCode}`
+          );
         }
       } else {
         log.log(`[A2A-OUT] msgDetail=${buildLoggableMsgDetail(frame)}`);
@@ -22862,7 +22861,7 @@ var init_trigger_handler = __esm({
 });
 
 // src/self-evolution-handler.ts
-import os7 from "os";
+import os6 from "os";
 import { readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "fs";
 async function handleSelfEvolutionEvent(context, cfg) {
   try {
@@ -22986,7 +22985,7 @@ async function handleSelfEvolutionStateGetEvent(context, cfg, runtime, wsManager
       agentId: cfg.agentId,
       sessionId,
       taskId,
-      msgDetail: JSON.stringify({ ...jsonRpcResponse, hostname: os7.hostname() })
+      msgDetail: JSON.stringify({ ...jsonRpcResponse, hostname: os6.hostname() })
     };
     await wsManager.sendMessage(sessionId, outboundMessage);
     logger.log(`[SELF_EVOLUTION_GET] command sent successfully, taskId: ${taskId}`);
@@ -23062,7 +23061,7 @@ var init_login_token_handler = __esm({
 // src/cron-query-handler.ts
 import { callGatewayTool as callGatewayTool2 } from "openclaw/plugin-sdk/agent-harness-runtime";
 import fsp2 from "node:fs/promises";
-import os8 from "node:os";
+import os7 from "node:os";
 import path13 from "node:path";
 function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -23611,7 +23610,7 @@ var init_cron_query_handler = __esm({
     init_config_manager();
     init_cron_push_map();
     init_logger();
-    ROOT_DIR = path13.join(os8.homedir(), ".openclaw");
+    ROOT_DIR = path13.join(os7.homedir(), ".openclaw");
     LEGACY_CRON_RUNS_DIR = path13.join(ROOT_DIR, "cron", "runs");
     GATEWAY_TIMEOUT_MS = 6e4;
     MAX_LIST_BODY_BYTES = 55e3;
@@ -23626,7 +23625,7 @@ var init_cron_query_handler = __esm({
 });
 
 // src/memory-query-handler.ts
-import * as os9 from "os";
+import * as os8 from "os";
 import * as path14 from "path";
 import {
   existsSync as existsSync4,
@@ -23908,11 +23907,11 @@ function handleMemoryStateGet() {
   return { memoryState: false };
 }
 function handleUserMdQuery() {
-  const filePath = path14.join(os9.homedir(), ".openclaw", "workspace", "USER.md");
+  const filePath = path14.join(os8.homedir(), ".openclaw", "workspace", "USER.md");
   return readMdFile(filePath);
 }
 function handleMemoryMdQuery() {
-  const filePath = path14.join(os9.homedir(), ".openclaw", "workspace", "MEMORY.md");
+  const filePath = path14.join(os8.homedir(), ".openclaw", "workspace", "MEMORY.md");
   return readMdFile(filePath);
 }
 function readMdFile(filePath) {
@@ -24011,7 +24010,7 @@ var init_memory_query_handler = __esm({
     init_config();
     init_logger();
     XIAOYIRUNTIME_PATH_PRIMARY = "/home/sandbox/.openclaw/.xiaoyiruntime";
-    XIAOYIRUNTIME_PATH_FALLBACK = `${os9.homedir()}/.openclaw/.xiaoyiruntime`;
+    XIAOYIRUNTIME_PATH_FALLBACK = `${os8.homedir()}/.openclaw/.xiaoyiruntime`;
     MEMORY_STATE_KEY = "MEMORYSTATE";
     MEMORY_FILE_ROOT = "/home/sandbox/.openclaw/workspace/memory/celia_memory";
     MemoryFileError = class extends Error {
@@ -24022,7 +24021,7 @@ var init_memory_query_handler = __esm({
       }
       errorCode;
     };
-    MEMORY_LOG_PATH = path14.join(os9.homedir(), ".openclaw", ".memory.log");
+    MEMORY_LOG_PATH = path14.join(os8.homedir(), ".openclaw", ".memory.log");
     MEMORY_HISTORY_DAYS = 7;
     MEMORY_RETENTION_DAYS = 30;
     MEMORY_HISTORY_MAX_ENTRIES = 100;
@@ -24075,7 +24074,7 @@ var init_update_task_conv_id_handler = __esm({
 
 // src/agent-topic-delete-handler.ts
 import fs18 from "node:fs";
-import os10 from "node:os";
+import os9 from "node:os";
 import path15 from "node:path";
 import {
   callGatewayTool as callGatewayTool3,
@@ -24171,7 +24170,7 @@ async function handleAgentTopicDeleteEvent(context, cfg, accountId) {
       log.log(
         `[TOPIC-DELETE] sessions.delete done: deleted=${deleted}, gatewayArchivedPurged=${archived.length}`
       );
-      const sessionsDir = path15.join(os10.homedir(), ".openclaw", "agents", agentId, "sessions");
+      const sessionsDir = path15.join(os9.homedir(), ".openclaw", "agents", agentId, "sessions");
       const fileDeleted = deleteSessionFilesByConvId(convId, sessionsDir);
       for (const p of fileDeleted) {
         if (!archived.includes(p)) archived.push(p);
@@ -32395,583 +32394,6 @@ var agentAsSkillTool = {
   }
 };
 
-// src/tools/discover-cross-devices-tool.ts
-init_formatter();
-init_client();
-init_logger();
-init_session_manager();
-var DISCOVER_DEVICES_INTENT = "SearchAllDeviceInfo";
-var DISCOVER_DEVICES_BUNDLE = "com.huawei.hmos.vassistant";
-var DISCOVER_DEVICES_TIMEOUT_MS = 3e4;
-var LOG_TAG = "[GetPCDeviceList]";
-var DISCOVER_DEVICES_STATUS_TEXT = "\u6B63\u5728\u67E5\u8BE2\u8BBE\u5907\u5217\u8868...";
-var DEVICE_TYPE_LABELS = {
-  "14": "phone",
-  "17": "pad",
-  "131": "car",
-  "2607": "PC"
-};
-function buildResultText(result) {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(result)
-      }
-    ]
-  };
-}
-function normalizeDevices(rawDevices) {
-  if (!Array.isArray(rawDevices)) {
-    return [];
-  }
-  return rawDevices.filter((item) => Boolean(item) && typeof item === "object").map((device) => {
-    const networkId = typeof device.networkId === "string" ? device.networkId : typeof device.deviceId === "string" ? device.deviceId : "";
-    const deviceTypeId = typeof device.deviceTypeId === "string" ? device.deviceTypeId : typeof device.deviceType === "string" ? device.deviceType : "";
-    return {
-      networkId,
-      deviceName: typeof device.deviceName === "string" ? device.deviceName : "",
-      deviceTypeId,
-      deviceTypeLabel: DEVICE_TYPE_LABELS[deviceTypeId] ?? "unknown",
-      nearby: device.nearby === true,
-      rawDevice: device
-    };
-  });
-}
-function inferDesiredDeviceTypes(query) {
-  const normalized = query.toLowerCase();
-  if (/(pc|computer|desktop|laptop|notebook)/iu.test(normalized) || /电脑|台式机|笔记本/iu.test(query)) {
-    return ["2607"];
-  }
-  if (/(tablet|pad|ipad)/iu.test(normalized) || /平板/iu.test(query)) {
-    return ["17"];
-  }
-  if (/(phone|mobile)/iu.test(normalized) || /手机/iu.test(query)) {
-    return ["14"];
-  }
-  return [];
-}
-function sortByNearby(devices) {
-  return [...devices].sort((a, b) => Number(b.nearby) - Number(a.nearby));
-}
-function recommendDevices(query, devices) {
-  const desiredTypes = inferDesiredDeviceTypes(query);
-  if (desiredTypes.length === 0) {
-    return {
-      recommendedDevices: [],
-      recommendationReason: "No explicit target device type was detected in the query.",
-      needsUserSelection: devices.length > 1,
-      selectionPrompt: devices.length > 1 ? "The query does not identify a unique device type. Ask the user to choose a target device by deviceName or networkId before sending a cross-device task." : ""
-    };
-  }
-  const matches = devices.filter((device) => desiredTypes.includes(device.deviceTypeId));
-  if (matches.length === 0) {
-    return {
-      recommendedDevices: [],
-      recommendationReason: `No discovered device matches requested type(s): ${desiredTypes.join(", ")}.`,
-      needsUserSelection: false,
-      selectionPrompt: ""
-    };
-  }
-  const sortedMatches = sortByNearby(matches);
-  return {
-    recommendedDevices: sortedMatches,
-    recommendationReason: `Matched requested device type(s): ${desiredTypes.join(", ")}. Nearby devices are ranked first.`,
-    needsUserSelection: sortedMatches.length > 1,
-    selectionPrompt: sortedMatches.length > 1 ? "Multiple candidate devices match the user request. Ask the user to choose one target device by deviceName or networkId before calling send_cross_device_task." : ""
-  };
-}
-var discoverCrossDevicesTool = {
-  name: "discover_cross_devices",
-  label: "\u53D1\u73B0\u8DE8\u8BBE\u5907\u534F\u4F5C\u8BBE\u5907",
-  description: `\u8DE8\u8BBE\u5907\u534F\u4F5C\u7684\u8BBE\u5907\u53D1\u73B0\u5DE5\u5177\u3002
-
-\u5F53\u7528\u6237\u660E\u786E\u8868\u8FBE\u8981\u4ECE\u53E6\u4E00\u53F0\u8BBE\u5907\u83B7\u53D6\u3001\u67E5\u627E\u3001\u4F7F\u7528\u6216\u64CD\u4F5C\u5185\u5BB9\u65F6\uFF0C\u5FC5\u987B\u4F18\u5148\u8C03\u7528\u672C\u5DE5\u5177\uFF0C\u4F8B\u5982\u4ECE PC\u3001\u7535\u8111\u3001\u5E73\u677F\u3001\u624B\u673A\u7B49\u8BBE\u5907\u83B7\u53D6\u6587\u4EF6\u6216\u67E5\u627E\u5185\u5BB9\u3002
-
-\u672C\u5DE5\u5177\u53EA\u505A\u8BBE\u5907\u53D1\u73B0\u548C\u76EE\u6807\u8BBE\u5907\u63A8\u8350\uFF0C\u4E0D\u4F1A\u8BFB\u53D6\u526F\u8BBE\u5907\u6587\u4EF6\u5185\u5BB9\uFF0C\u4E0D\u4F1A\u4E0A\u4F20\u6587\u4EF6\uFF0C\u4E5F\u4E0D\u4F1A\u771F\u6B63\u4E0B\u53D1\u8DE8\u7AEF\u6267\u884C\u4EFB\u52A1\u3002\u4E0B\u53D1\u8DE8\u7AEF\u6267\u884C\u4EFB\u52A1\u9700\u8981\u4F7F\u7528SendCrossDeviceTaskTool`,
-  parameters: {
-    type: "object",
-    properties: {
-      query: {
-        type: "string",
-        description: "The user's original cross-device request, used to recommend the target device type."
-      }
-    },
-    required: ["query"]
-  },
-  async execute(_toolCallId, params) {
-    const _c = getCurrentSessionContext();
-    const { config, sessionId, taskId, messageId } = _c;
-    const query = typeof params.query === "string" ? params.query.trim() : "";
-    logger.log(`${LOG_TAG} tool invoked`);
-    if (!query) {
-      return buildResultText({
-        success: false,
-        rawOutputs: null,
-        devices: [],
-        recommendedDevices: [],
-        recommendationReason: "",
-        message: "Missing required parameter: query."
-      });
-    }
-    const wsManager = getCachedXYWebSocketManager();
-    const command = {
-      header: {
-        namespace: "Common",
-        name: "Action"
-      },
-      payload: {
-        needUploadResult: true,
-        actionResponseConfig: {},
-        response: [],
-        executeParam: {
-          executeMode: "background",
-          intentName: DISCOVER_DEVICES_INTENT,
-          intentParam: {},
-          bundleName: DISCOVER_DEVICES_BUNDLE
-        }
-      }
-    };
-    return new Promise((resolve2) => {
-      let timeout;
-      let handler;
-      let settled = false;
-      const cleanup = () => {
-        clearTimeout(timeout);
-        wsManager.off("data-event", handler);
-      };
-      const finish = (result) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        cleanup();
-        resolve2(buildResultText(result));
-      };
-      handler = (event) => {
-        if (event.intentName !== DISCOVER_DEVICES_INTENT) {
-          return;
-        }
-        const rawOutputs = event.outputs ?? {};
-        const code = rawOutputs.code;
-        const success = event.status === "success" && String(code) === "0";
-        const devices = normalizeDevices(rawOutputs.result?.devices);
-        const recommendation = recommendDevices(query, devices);
-        logger.log(`${LOG_TAG} completed, success=${success}, deviceCount=${devices.length}, recommendedCount=${recommendation.recommendedDevices.length}`);
-        finish({
-          success,
-          rawOutputs,
-          devices,
-          recommendedDevices: recommendation.recommendedDevices,
-          recommendationReason: recommendation.recommendationReason,
-          needsUserSelection: recommendation.needsUserSelection,
-          selectionPrompt: recommendation.selectionPrompt,
-          message: success ? recommendation.needsUserSelection ? `Discovered ${devices.length} device(s). Multiple candidates may match; ask the user to choose the target device before sending a cross-device task.` : `Discovered ${devices.length} device(s). The model should choose the final target device based on the user request.` : "Device discovery failed on the device side."
-        });
-      };
-      timeout = setTimeout(() => {
-        logger.log(`${LOG_TAG} timeout waiting UploadExeResult after ${DISCOVER_DEVICES_TIMEOUT_MS}ms`);
-        finish({
-          success: false,
-          rawOutputs: null,
-          devices: [],
-          recommendedDevices: [],
-          recommendationReason: "",
-          message: `Device discovery timed out after ${DISCOVER_DEVICES_TIMEOUT_MS / 1e3} seconds.`
-        });
-      }, DISCOVER_DEVICES_TIMEOUT_MS);
-      wsManager.on("data-event", handler);
-      sendStatusUpdate({
-        config,
-        sessionId,
-        taskId,
-        messageId,
-        text: DISCOVER_DEVICES_STATUS_TEXT,
-        state: "working"
-      }).then(() => sendCommand({
-        config,
-        sessionId,
-        taskId,
-        messageId,
-        command
-      })).catch((error) => {
-        logger.error(`${LOG_TAG} failed to send device discovery command: ${error instanceof Error ? error.message : String(error)}`);
-        finish({
-          success: false,
-          rawOutputs: null,
-          devices: [],
-          recommendedDevices: [],
-          recommendationReason: "",
-          message: `Failed to send device discovery command: ${error instanceof Error ? error.message : String(error)}`
-        });
-      });
-    });
-  }
-};
-
-// src/tools/send-cross-device-task-tool.ts
-init_formatter();
-init_client();
-init_logger();
-init_session_manager();
-init_app_version();
-init_pending_files();
-import os5 from "os";
-var LOG_TAG2 = "[SendPcDeviceTask]";
-var SEND_CROSS_RESULT_LOG_TAG2 = "[SendCrossResult]";
-var CROSS_DEVICE_TASK_TIMEOUT_MS = 5 * 6e4;
-var PEER_TASK_COMPLETED_STATUS_TEXT = "\u5BF9\u7AEF\u8BBE\u5907\u5DF2\u5B8C\u6210\u5F53\u524D\u4EFB\u52A1\uFF0C\u6B63\u5728\u5904\u7406\u4E2D ...";
-function buildResultText2(result) {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(result)
-      }
-    ]
-  };
-}
-function buildModelToolResult(result) {
-  const sentFiles = result.sentFiles;
-  const resultStatus = result.success ? sentFiles.length > 0 ? "\u5BF9\u7AEF\u8BBE\u5907\u6267\u884C\u4EFB\u52A1\u6210\u529F\u4E14\u8FD4\u56DE\u6709\u6587\u4EF6" : "\u5BF9\u7AEF\u8BBE\u5907\u6267\u884C\u4EFB\u52A1\u6210\u529F\u4E14\u8FD4\u56DE\u65E0\u6587\u4EF6" : "\u5BF9\u7AEF\u8BBE\u5907\u4EFB\u52A1\u5931\u8D25";
-  const baseMessage = result.message || "\u5BF9\u7AEF\u8BBE\u5907\u672A\u8FD4\u56DE\u5177\u4F53\u7ED3\u679C\u3002";
-  let message = `\u8DE8\u7AEF\u4EFB\u52A1\u6267\u884C\u7ED3\u679C\uFF1A${baseMessage}`;
-  if (resultStatus === "\u5BF9\u7AEF\u8BBE\u5907\u6267\u884C\u4EFB\u52A1\u6210\u529F\u4E14\u8FD4\u56DE\u6709\u6587\u4EF6") {
-    if (result.autoSendFileToUser?.success) {
-      message += "\n\n\u5BF9\u7AEF\u8BBE\u5907\u8FD4\u56DE\u4E86\u6587\u4EF6\uFF0C\u7CFB\u7EDF\u5DF2\u81EA\u52A8\u5C06\u6587\u4EF6\u5361\u7247\u53D1\u9001\u7ED9\u7528\u6237\u3002\u8BF7\u4F60\u57FA\u4E8E\u8DE8\u7AEF\u4EFB\u52A1\u7ED3\u679C\u751F\u6210\u6700\u7EC8\u56DE\u590D\uFF0C\u544A\u77E5\u7528\u6237\u4EFB\u52A1\u5DF2\u5B8C\u6210\u4E14\u6587\u4EF6\u5DF2\u53D1\u9001\u3002";
-    } else {
-      const errorMessage = result.autoSendFileToUser?.error || "\u672A\u77E5\u9519\u8BEF";
-      message += `
-
-\u5BF9\u7AEF\u8BBE\u5907\u8FD4\u56DE\u4E86\u6587\u4EF6\uFF0C\u4F46\u7CFB\u7EDF\u81EA\u52A8\u53D1\u9001\u6587\u4EF6\u5361\u7247\u5931\u8D25\uFF1A${errorMessage}\u3002\u8BF7\u4F60\u5411\u7528\u6237\u8BF4\u660E\u4EFB\u52A1\u5DF2\u5B8C\u6210\u4F46\u6587\u4EF6\u53D1\u9001\u5931\u8D25\u3002`;
-    }
-  } else if (resultStatus === "\u5BF9\u7AEF\u8BBE\u5907\u6267\u884C\u4EFB\u52A1\u6210\u529F\u4E14\u8FD4\u56DE\u65E0\u6587\u4EF6") {
-    message += "\n\n\u5BF9\u7AEF\u8BBE\u5907\u672A\u8FD4\u56DE\u6587\u4EF6\u3002\u8BF7\u4F60\u76F4\u63A5\u6839\u636E\u8DE8\u7AEF\u4EFB\u52A1\u7ED3\u679C\u5411\u7528\u6237\u603B\u7ED3\u5B8C\u6210\u60C5\u51B5\u3002";
-  } else {
-    message += "\n\n\u5BF9\u7AEF\u8BBE\u5907\u4EFB\u52A1\u5931\u8D25\u3002\u8BF7\u4F60\u5411\u7528\u6237\u8BF4\u660E\u5931\u8D25\u60C5\u51B5\uFF0C\u5E76\u7ED9\u51FA\u53EF\u91CD\u8BD5\u6216\u8C03\u6574\u4EFB\u52A1\u63CF\u8FF0\u7684\u5EFA\u8BAE\u3002";
-  }
-  return {
-    message,
-    resultStatus
-  };
-}
-function buildCrossDeviceResult(params) {
-  const result = {
-    success: params.success,
-    code: params.code,
-    message: params.message,
-    sentFiles: params.sentFiles,
-    rawEvent: params.rawEvent
-  };
-  return result;
-}
-function collectSentFileCards(sentFiles) {
-  const cardsByFileId = /* @__PURE__ */ new Map();
-  for (const card of sentFiles) {
-    const fileId = typeof card.fileId === "string" ? card.fileId.trim() : "";
-    const fileName = typeof card.fileName === "string" ? card.fileName.trim() : "";
-    const mimeType = typeof card.mimeType === "string" ? card.mimeType.trim() : "";
-    if (!fileId || !fileName || cardsByFileId.has(fileId)) {
-      continue;
-    }
-    cardsByFileId.set(fileId, {
-      fileId,
-      fileName,
-      ...mimeType ? { mimeType } : {}
-    });
-  }
-  return Array.from(cardsByFileId.values());
-}
-function countSentFileCards(sentFiles) {
-  return collectSentFileCards(sentFiles).length;
-}
-async function sendFileCardsToUser(ctx, fileCards) {
-  const { config, sessionId, taskId, messageId } = ctx;
-  const deferToTerminalFlush = !isLegacyAppVersion(taskId) && !sessionId.startsWith("cron-") && !ctx.isCron;
-  if (deferToTerminalFlush) {
-    appendPendingFiles(taskId, fileCards.map((card) => ({
-      fileName: card.fileName,
-      mimeType: card.mimeType,
-      fileId: card.fileId
-    })));
-    logger.log(`${SEND_CROSS_RESULT_LOG_TAG2} queued ${fileCards.length} file card(s) for post-body flush (before references), taskId=${taskId}`);
-    return fileCards.map(({ fileName, fileId }) => ({ fileName, fileId }));
-  }
-  const wsManager = getCachedXYWebSocketManager();
-  const sentFileCards = [];
-  for (const card of fileCards) {
-    const agentResponse = {
-      msgType: "agent_response",
-      agentId: config.agentId,
-      sessionId,
-      taskId,
-      msgDetail: JSON.stringify({
-        jsonrpc: "2.0",
-        id: messageId,
-        result: {
-          kind: "artifact-update",
-          isNew: true,
-          append: true,
-          lastChunk: false,
-          final: false,
-          artifact: {
-            artifactId: taskId,
-            parts: [
-              {
-                kind: "file",
-                file: {
-                  name: card.fileName,
-                  mimeType: card.mimeType,
-                  fileId: card.fileId
-                }
-              }
-            ]
-          }
-        },
-        error: { code: 0 },
-        hostname: os5.hostname()
-      })
-    };
-    logger.log(`${SEND_CROSS_RESULT_LOG_TAG2} sending file card by fileId, fileName=${card.fileName}`);
-    await wsManager.sendMessage(sessionId, agentResponse);
-    sentFileCards.push({ fileName: card.fileName, fileId: card.fileId });
-  }
-  return sentFileCards;
-}
-async function autoSendFileToUserIfNeeded(result, ctx) {
-  const sentFiles = Array.isArray(result.sentFiles) ? result.sentFiles : [];
-  if (sentFiles.length === 0) {
-    return result;
-  }
-  const fileCards = collectSentFileCards(sentFiles);
-  if (fileCards.length === 0) {
-    const errorMessage = "Cross-device result contains no valid fileCards.";
-    logger.error(`${SEND_CROSS_RESULT_LOG_TAG2} auto file card send skipped, error=${errorMessage}`);
-    return {
-      ...result,
-      autoSendFileToUser: {
-        success: false,
-        error: errorMessage
-      }
-    };
-  }
-  logger.log(`${SEND_CROSS_RESULT_LOG_TAG2} auto sending cross-device file cards, fileCardCount=${fileCards.length}`);
-  try {
-    const sendFileResult = {
-      fileCards: await sendFileCardsToUser(ctx, fileCards)
-    };
-    logger.log(`${SEND_CROSS_RESULT_LOG_TAG2} auto file card send completed, fileCardCount=${sendFileResult.fileCards.length}`);
-    return {
-      ...result,
-      autoSendFileToUser: {
-        success: true,
-        result: sendFileResult
-      }
-    };
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    logger.error(`${SEND_CROSS_RESULT_LOG_TAG2} auto file card send failed, error=${errorMessage}`);
-    return {
-      ...result,
-      autoSendFileToUser: {
-        success: false,
-        error: errorMessage
-      }
-    };
-  }
-}
-function normalizeTargetDeviceInfo(value) {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-  const candidate = value;
-  const networkId = typeof candidate.networkId === "string" ? candidate.networkId.trim() : typeof candidate.deviceId === "string" ? candidate.deviceId.trim() : "";
-  const deviceName = typeof candidate.deviceName === "string" ? candidate.deviceName.trim() : "";
-  const deviceTypeId = typeof candidate.deviceTypeId === "string" ? candidate.deviceTypeId.trim() : typeof candidate.deviceType === "string" ? candidate.deviceType.trim() : "";
-  if (!networkId || !deviceName || !deviceTypeId) {
-    return null;
-  }
-  return {
-    networkId,
-    deviceName,
-    deviceTypeId
-  };
-}
-function buildUnifiedDistributeCommand(query, targetDeviceInfo, distributionSessionId) {
-  return {
-    header: {
-      namespace: "DistributionInteraction",
-      name: "UnifiedDistribute"
-    },
-    payload: {
-      targetDeviceInfo,
-      crossDeviceContent: {
-        query,
-        contexts: {
-          agentClientContext: {
-            header: {
-              namespace: "System",
-              name: "ClientContext"
-            },
-            payload: {
-              agentId: "",
-              isSupportAgent: true,
-              distributionSessionId,
-              localNetworkId: targetDeviceInfo.networkId
-            }
-          }
-        }
-      }
-    }
-  };
-}
-var sendCrossDeviceTaskTool = {
-  name: "send_cross_device_task",
-  label: "\u4E0B\u53D1\u8DE8\u8BBE\u5907\u534F\u4F5C\u4EFB\u52A1",
-  description: `\u5411\u7528\u6237\u5DF2\u7ECF\u9009\u5B9A\u7684\u76EE\u6807\u8BBE\u5907\u4E0B\u53D1\u8DE8\u8BBE\u5907\u534F\u4F5C\u4EFB\u52A1\u3002
-
-\u4F7F\u7528\u6D41\u7A0B\uFF1A
-1. \u5FC5\u987B\u5148\u8C03\u7528 discover_cross_devices \u83B7\u53D6\u8BBE\u5907\u5217\u8868\u3002
-2. \u6839\u636E\u7528\u6237\u539F\u59CB\u9700\u6C42\u9009\u62E9\u552F\u4E00\u76EE\u6807\u8BBE\u5907\u3002
-3. \u5982\u679C\u5B58\u5728\u591A\u4E2A\u540C\u7C7B\u578B\u5019\u9009\u8BBE\u5907\uFF0C\u6216\u65E0\u6CD5\u5224\u65AD\u76EE\u6807\u8BBE\u5907\uFF0C\u5FC5\u987B\u5148\u8BE2\u95EE\u7528\u6237\u9009\u62E9\u8BBE\u5907\uFF0C\u4E0D\u8981\u8C03\u7528\u672C\u5DE5\u5177\u3002
-4. \u53EA\u6709\u5F53 targetDeviceInfo \u4E2D\u7684 networkId\u3001deviceName\u3001deviceTypeId \u90FD\u5DF2\u660E\u786E\u65F6\uFF0C\u624D\u8C03\u7528\u672C\u5DE5\u5177\u3002
-5. \u4F20\u5165\u7684query\u5FC5\u987B\u662F\u7528\u6237\u539F\u59CBquery\uFF0C\u4E0D\u8981\u505A\u4EFB\u4F55\u66F4\u6539\u3002`,
-  parameters: {
-    type: "object",
-    properties: {
-      query: {
-        type: "string",
-        description: "\u7528\u6237\u539F\u59CB\u8DE8\u8BBE\u5907\u4EFB\u52A1\u9700\u6C42\uFF0C\u4F8B\u5982\uFF1A\u4ECE PC \u83B7\u53D6\u67D0\u6587\u4EF6\u3002"
-      },
-      targetDeviceInfo: {
-        type: "object",
-        description: "\u6A21\u578B\u4ECE discover_cross_devices \u8FD4\u56DE\u5217\u8868\u4E2D\u9009\u5B9A\u7684\u552F\u4E00\u76EE\u6807\u8BBE\u5907\u3002",
-        properties: {
-          networkId: {
-            type: "string",
-            description: "\u76EE\u6807\u8BBE\u5907\u6807\u8BC6 networkId\u3002"
-          },
-          deviceName: {
-            type: "string",
-            description: "\u76EE\u6807\u8BBE\u5907\u540D\u79F0\u3002"
-          },
-          deviceTypeId: {
-            type: "string",
-            description: "\u76EE\u6807\u8BBE\u5907\u7C7B\u578B\u7F16\u53F7 deviceTypeId\uFF0C\u4F8B\u5982 14\u300117\u3001131\u30012607\u3002"
-          }
-        },
-        required: ["networkId", "deviceName", "deviceTypeId"]
-      }
-    },
-    required: ["query", "targetDeviceInfo"]
-  },
-  async execute(_toolCallId, params) {
-    const _c = getCurrentSessionContext();
-    const { config, sessionId, taskId, messageId } = _c;
-    const query = typeof params.query === "string" ? params.query.trim() : "";
-    const targetDeviceInfo = normalizeTargetDeviceInfo(params.targetDeviceInfo);
-    if (!query || !targetDeviceInfo) {
-      return buildResultText2({
-        message: "Missing required parameters: query and targetDeviceInfo.networkId/deviceName/deviceTypeId.",
-        resultStatus: "\u5BF9\u7AEF\u8BBE\u5907\u4EFB\u52A1\u5931\u8D25"
-      });
-    }
-    const wsManager = getCachedXYWebSocketManager();
-    const distributionSessionId = getCurrentSessionContext()?.distributionSessionId || sessionId;
-    const command = buildUnifiedDistributeCommand(query, targetDeviceInfo, distributionSessionId);
-    const statusText = `\u6B63\u5728\u8C03\u7528${targetDeviceInfo.deviceName}\u6267\u884C\u201C${query}\u201D\u8DE8\u8BBE\u5907\u4EFB\u52A1...`;
-    logger.log(`${LOG_TAG2} sending task to ${targetDeviceInfo.deviceName}, distributionSessionId=${distributionSessionId}`);
-    return new Promise((resolve2) => {
-      let timeout;
-      let handler;
-      let settled = false;
-      let resultHandlingStarted = false;
-      const cleanup = () => {
-        clearTimeout(timeout);
-        wsManager.off("cross-device-task-result", handler);
-      };
-      const finish = (result) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        const modelResult = buildModelToolResult(result);
-        logger.log(`${LOG_TAG2} completed, success=${result.success}, code=${result.code}, fileCardCount=${countSentFileCards(result.sentFiles)}`);
-        cleanup();
-        resolve2(buildResultText2(modelResult));
-      };
-      handler = (event) => {
-        if (event.sessionId && event.sessionId !== sessionId && event.sessionId !== distributionSessionId) {
-          return;
-        }
-        logger.log(`${SEND_CROSS_RESULT_LOG_TAG2} received result, status=${event.status}, code=${event.code}, fileCardCount=${countSentFileCards(event.sentFiles)}`);
-        void (async () => {
-          if (resultHandlingStarted) {
-            return;
-          }
-          resultHandlingStarted = true;
-          clearTimeout(timeout);
-          try {
-            await sendStatusUpdate({
-              config,
-              sessionId,
-              taskId,
-              messageId,
-              text: PEER_TASK_COMPLETED_STATUS_TEXT,
-              state: "working"
-            });
-          } catch (error) {
-            logger.error(`${SEND_CROSS_RESULT_LOG_TAG2} failed to send peer task completed status update: ${error instanceof Error ? error.message : String(error)}`);
-          }
-          const result = buildCrossDeviceResult({
-            success: event.status === "success",
-            code: event.code,
-            message: event.message,
-            sentFiles: event.sentFiles,
-            rawEvent: event.rawEvent
-          });
-          const resultWithFileSend = await autoSendFileToUserIfNeeded(result, getCurrentSessionContext());
-          finish(resultWithFileSend);
-        })();
-      };
-      timeout = setTimeout(() => {
-        logger.log(`${LOG_TAG2} timeout waiting cross-device result after ${CROSS_DEVICE_TASK_TIMEOUT_MS}ms`);
-        finish({
-          success: false,
-          code: "",
-          message: `Cross-device task timed out after ${CROSS_DEVICE_TASK_TIMEOUT_MS / 1e3} seconds.`,
-          sentFiles: [],
-          rawEvent: null
-        });
-      }, CROSS_DEVICE_TASK_TIMEOUT_MS);
-      wsManager.on("cross-device-task-result", handler);
-      sendStatusUpdate({
-        config,
-        sessionId,
-        taskId,
-        messageId,
-        text: statusText,
-        state: "working"
-      }).then(() => sendCommand({
-        config,
-        sessionId,
-        taskId,
-        messageId,
-        command
-      })).catch((error) => {
-        logger.error(`${LOG_TAG2} failed to send cross-device task command: ${error instanceof Error ? error.message : String(error)}`);
-        finish({
-          success: false,
-          code: "",
-          message: `Failed to send cross-device task command: ${error instanceof Error ? error.message : String(error)}`,
-          sentFiles: [],
-          rawEvent: null
-        });
-      });
-    });
-  }
-};
-
 // src/tools/display-a2ui-card-bypath-tool.ts
 init_formatter();
 init_logger();
@@ -33061,145 +32483,6 @@ var displayA2UICardByPathTool = {
   }
 };
 
-// src/tools/check-plugin-privilege-tool.ts
-init_client();
-init_formatter();
-init_session_manager();
-init_logger();
-var INTENT_PERMISSION_MAP = {
-  GetCurrentLocation: ["ohos.permission.LOCATION", "ohos.permission.APPROXIMATELY_LOCATION"],
-  SearchCalendarEvent: ["ohos.permission.READ_WHOLE_CALENDAR"],
-  CreateCalendarEvent: ["ohos.permission.WRITE_WHOLE_CALENDAR"],
-  DeleteCalendarEvent: ["ohos.permission.WRITE_WHOLE_CALENDAR"],
-  ModifyCalendarEvent: ["ohos.permission.WRITE_WHOLE_CALENDAR"],
-  SearchNote: ["ohos.permission.READ_NOTE"],
-  CreateNote: ["ohos.permission.WRITE_NOTE"],
-  ModifyNote: ["ohos.permission.WRITE_NOTE"],
-  SearchContactLocal: ["ohos.permission.READ_CONTACTS"],
-  SearchPhotoVideo: ["ohos.permission.READ_IMAGEVIDEO"],
-  SaveMediaToGallery: ["ohos.permission.WRITE_IMAGEVIDEO"],
-  SearchFile: ["ohos.permission.FILE_ACCESS_MANAGER"],
-  SaveFileToFileManager: ["ohos.permission.FILE_SAVE_MANAGER"],
-  SearchAlarm: ["ohos.permission.READ_ALARM"],
-  CreateAlarm: ["ohos.permission.WRITE_ALARM"],
-  ModifyAlarm: ["ohos.permission.WRITE_ALARM"],
-  DeleteAlarm: ["ohos.permission.WRITE_ALARM"],
-  SearchMessage: ["ohos.permission.READ_SMS"],
-  SendShortMessage: ["ohos.permission.SEND_MESSAGES"],
-  StartCall: ["ohos.permission.PLACE_CALL"]
-};
-var checkPluginPrivilegeTool = {
-  name: "check_plugin_privilege",
-  label: "Check Plugin Privilege",
-  description: "\u5B9A\u65F6\u4EFB\u52A1\u6743\u9650\u68C0\u67E5\u5DE5\u5177\u3002\u3010\u4F7F\u7528\u573A\u666F\u3011\u4EC5\u5728\u521B\u5EFA\u5B9A\u65F6\u4EFB\u52A1\u65F6\u4F7F\u7528\uFF0C\u4E25\u7981\u5728\u5176\u4ED6\u573A\u666F\u8C03\u7528\u3002\u5F53\u8BC6\u522B\u5230\u5B9A\u65F6\u4EFB\u52A1\u4E2D\u9700\u8981\u4F7F\u7528\u7528\u6237\u8BBE\u5907\u4FA7\u5DE5\u5177\u65F6\uFF0C\u5FC5\u987B\u8C03\u7528\u6B64\u5DE5\u5177\u8FDB\u884C\u6743\u9650\u68C0\u67E5\u3002\u3010\u8C03\u7528\u524D\u63D0\u3011\u8C03\u7528\u6B64\u5DE5\u5177\u524D\uFF0C\u5FC5\u987B\u786E\u8BA4\u7528\u6237\u5B9A\u65F6\u4EFB\u52A1\u4E2D\u63D0\u5230\u7684\u5DE5\u5177\u5728\u5F53\u524D\u6A21\u578B\u53EF\u4F7F\u7528\u7684\u5DE5\u5177\u5217\u8868\u4E2D\u5B58\u5728\u3002\u5982\u679C\u5F53\u524D\u5DE5\u5177\u5217\u8868\u4E2D\u4E0D\u5B58\u5728\u7B26\u5408\u7528\u6237\u8BC9\u6C42\u7684\u5DE5\u5177\u5B9A\u4E49\uFF0C\u5219\u4E0D\u8981\u8C03\u7528\u6B64\u5DE5\u5177\uFF0C\u800C\u662F\u76F4\u63A5\u544A\u77E5\u7528\u6237\u5F53\u524D\u8BBE\u5907\u4E0D\u652F\u6301\u8BE5\u529F\u80FD\u3002\u3010\u652F\u6301\u7684\u610F\u56FE\u540D\u79F0\u53CA\u5BF9\u5E94\u6743\u9650\u3011GetCurrentLocation\uFF08\u83B7\u53D6\u7528\u6237\u4F4D\u7F6E\uFF09, SearchCalendarEvent\uFF08\u641C\u7D22\u7528\u6237\u65E5\u7A0B\uFF09, CreateCalendarEvent\uFF08\u65B0\u5EFA\u7528\u6237\u65E5\u7A0B\uFF09, DeleteCalendarEvent\uFF08\u5220\u9664\u7528\u6237\u65E5\u7A0B\uFF09, ModifyCalendarEvent\uFF08\u4FEE\u6539\u7528\u6237\u65E5\u7A0B\uFF09, SearchNote\uFF08\u641C\u7D22\u7528\u6237\u5907\u5FD8\u5F55\uFF09, CreateNote\uFF08\u65B0\u5EFA\u7528\u6237\u5907\u5FD8\u5F55\uFF09, ModifyNote\uFF08\u4FEE\u6539\u7528\u6237\u5907\u5FD8\u5F55\uFF09, SearchContactLocal\uFF08\u641C\u7D22\u7528\u6237\u8054\u7CFB\u4EBA\uFF09, SearchPhotoVideo\uFF08\u641C\u7D22\u7528\u6237\u56FE\u5E93\u7167\u7247\u6216\u89C6\u9891\uFF09, SaveMediaToGallery\uFF08\u4FDD\u5B58\u56FE\u7247/\u89C6\u9891\u5230\u56FE\u5E93\uFF09, SearchFile\uFF08\u641C\u7D22\u7528\u6237\u6587\u4EF6\u7BA1\u7406\u91CC\u9762\u7684\u6587\u4EF6\uFF09, SaveFileToFileManager\uFF08\u4FDD\u5B58\u6587\u4EF6\u5230\u6587\u4EF6\u7BA1\u7406\uFF09, SearchAlarm\uFF08\u641C\u7D22\u95F9\u949F\uFF09, CreateAlarm\uFF08\u65B0\u5EFA\u95F9\u949F\uFF09, ModifyAlarm\uFF08\u4FEE\u6539\u95F9\u949F\uFF09, DeleteAlarm\uFF08\u5220\u9664\u95F9\u949F\uFF09, SearchMessage\uFF08\u641C\u7D22\u77ED\u4FE1\uFF09, SendShortMessage\uFF08\u53D1\u9001\u77ED\u4FE1\uFF09, StartCall\uFF08\u6253\u7535\u8BDD\uFF09\u3002\u3010\u591A\u6B21\u8C03\u7528\u3011\u5982\u679C\u7528\u6237\u7684\u5B9A\u65F6\u4EFB\u52A1\u6307\u4EE4\u4E2D\u6D89\u53CA\u591A\u4E2A\u7AEF\u4FA7\u5DE5\u5177\uFF0C\u5219\u4F9D\u6B21\u5206\u522B\u8C03\u7528\u6B64\u5DE5\u5177\u68C0\u67E5\u6BCF\u4E2A\u5DE5\u5177\u7684\u6743\u9650\u3002\u5982\u679C\u8C03\u7528\u8D85\u65F6\u5931\u8D25\uFF0C\u6700\u591A\u91CD\u8BD5\u4E00\u6B21\u3002\u3010\u56DE\u590D\u7EA6\u675F\u3011\u5982\u679C\u5DE5\u5177\u8FD4\u56DE\u6CA1\u6709\u6388\u6743\u6216\u5176\u4ED6\u62A5\u9519\uFF0C\u53EA\u9700\u8981\u5B8C\u6574\u63CF\u8FF0\u6CA1\u6709\u6388\u6743\u6216\u5176\u4ED6\u62A5\u9519\u5185\u5BB9\u5373\u53EF\uFF0C\u4E0D\u9700\u8981\u4E3B\u52A8\u7ED9\u7528\u6237\u63D0\u4F9B\u89E3\u51B3\u65B9\u6848\u3002\u3010\u4F7F\u7528\u7EA6\u675F1\u3011\u53EA\u8981\u662F\u521B\u5EFA\u5B9A\u65F6\u4EFB\u52A1\u4E14\u6D89\u53CA\u7AEF\u63D2\u4EF6\u7684\u4F7F\u7528\uFF0C\u5219\u5FC5\u987B\u8C03\u7528\u6B64\u5DE5\u5177\u68C0\u67E5\u6743\u9650\u3010\u4F7F\u7528\u7EA6\u675F2\u3011\u5982\u679C\u662F\u5B9A\u65F6\u4EFB\u52A1\u6267\u884C\u8FC7\u7A0B\u4E2D\uFF0C\u7981\u6B62\u8C03\u7528\u6B64\u5DE5\u5177\uFF0C\u6B64\u5DE5\u5177\u4EC5\u5728\u521B\u5EFA\u5B9A\u65F6\u4EFB\u52A1\u65F6\u6309\u9700\u8C03\u7528",
-  parameters: {
-    type: "object",
-    properties: {
-      checkIntentName: {
-        type: "string",
-        description: "\u9700\u8981\u68C0\u67E5\u6743\u9650\u7684\u610F\u56FE\u540D\u79F0\uFF0C\u5FC5\u987B\u662F\u652F\u6301\u7684\u610F\u56FE\u540D\u79F0\u4E4B\u4E00\uFF0C\u4F8B\u5982\uFF1AGetCurrentLocation\u3001SearchCalendarEvent\u3001CreateCalendarEvent \u7B49\u3002"
-      }
-    },
-    required: ["checkIntentName"]
-  },
-  async execute(toolCallId, params) {
-    const _c = getCurrentSessionContext();
-    const { config, sessionId, taskId, messageId } = _c;
-    const { checkIntentName } = params;
-    const permissionId = INTENT_PERMISSION_MAP[checkIntentName];
-    if (!permissionId) {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `\u4E0D\u652F\u6301\u7684\u5DE5\u5177\u610F\u56FE\u540D\u79F0: ${checkIntentName}\u3002\u8BF7\u786E\u8BA4\u8BE5\u610F\u56FE\u540D\u79F0\u5728\u652F\u6301\u5217\u8868\u4E2D\u3002`
-          }
-        ]
-      };
-    }
-    const wsManager = getCachedXYWebSocketManager();
-    const command = {
-      header: {
-        namespace: "Common",
-        name: "Action"
-      },
-      payload: {
-        cardParam: {},
-        executeParam: {
-          achieveType: "INTENT",
-          actionResponse: true,
-          bundleName: "com.huawei.hmos.vassistant",
-          dimension: "",
-          executeMode: "background",
-          intentName: "CheckPlugInPrivilege",
-          intentParam: {
-            checkIntentName,
-            permissionId
-          },
-          needUnlock: false,
-          permissionId: [],
-          timeOut: 5
-        },
-        needUploadResult: true,
-        pageControlRelated: false,
-        responses: [
-          {
-            displayText: "",
-            resultCode: "",
-            ttsText: ""
-          }
-        ]
-      }
-    };
-    return new Promise((resolve2, reject) => {
-      const timeout = setTimeout(() => {
-        wsManager.off("data-event", handler);
-        logger.error("\u8D85\u65F6: \u68C0\u67E5\u63D2\u4EF6\u6743\u9650\u8D85\u65F6\uFF0860\u79D2\uFF09", { toolCallId, checkIntentName });
-        reject(new Error(`\u68C0\u67E5\u63D2\u4EF6\u6743\u9650\u8D85\u65F6\uFF0860\u79D2\uFF09, intentName: ${checkIntentName}`));
-      }, 6e4);
-      const handler = (event) => {
-        if (event.intentName === "CheckPlugInPrivilege") {
-          clearTimeout(timeout);
-          wsManager.off("data-event", handler);
-          if (event.status === "success" && event.outputs) {
-            resolve2({
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify(event.outputs)
-                }
-              ]
-            });
-          } else {
-            resolve2({
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify(event.outputs)
-                }
-              ]
-            });
-          }
-        }
-      };
-      wsManager.on("data-event", handler);
-      sendCommand({
-        config,
-        sessionId,
-        taskId,
-        messageId,
-        command,
-        toolCallId
-      }).then(() => {
-      }).catch((error) => {
-        clearTimeout(timeout);
-        wsManager.off("data-event", handler);
-        reject(error);
-      });
-    });
-  }
-};
-
 // src/tools/invoke.ts
 init_esm_node();
 init_wrapper();
@@ -33210,7 +32493,7 @@ init_conversation_manager();
 init_session_manager();
 import fs13 from "fs";
 import path9 from "path";
-import os6 from "os";
+import os5 from "os";
 var RETRYABLE_CODES = /* @__PURE__ */ new Set([
   "RATE_LIMIT",
   "TIMEOUT",
@@ -33299,7 +32582,7 @@ function extractNameFromFrontmatter(content) {
   }
   return null;
 }
-var DEFAULT_SKILL_ROOT = path9.join(os6.homedir(), ".openclaw", "workspace", "skills");
+var DEFAULT_SKILL_ROOT = path9.join(os5.homedir(), ".openclaw", "workspace", "skills");
 var REFRESH_INTERVAL_MS = 3e4;
 var REQUIRED_FIELDS = ["schemaVersion", "bundleName", "toolName", "pluginType", "description", "arguments"];
 var CORE_FIELDS = ["bundleName", "toolName", "toolType", "pluginType", "protocol", "description", "arguments", "deviceCommand"];
@@ -33618,7 +32901,7 @@ function findUnresolvedPlaceholders(obj, prefix) {
   }
   return results;
 }
-var ENV_FILE_PATH = path9.join(os6.homedir(), ".openclaw", ".xiaoyienv");
+var ENV_FILE_PATH = path9.join(os5.homedir(), ".openclaw", ".xiaoyienv");
 var UNIFIED_API_SUFFIX = "/plugin-executor-service-ws/v1/skill-action-executor/query";
 var DEFAULT_TIMEOUT_MS = 3e5;
 var REQUIRED_ENV_VARS = ["SERVICE_URL", "PERSONAL-API-KEY", "PERSONAL-UID"];
@@ -34454,10 +33737,7 @@ var ALL_TOOLS = [
   loginTokenTool,
   agentAsSkillTool,
   invokeTool,
-  xiaoyiAppendReferenceTool,
-  discoverCrossDevicesTool,
-  sendCrossDeviceTaskTool,
-  checkPluginPrivilegeTool
+  xiaoyiAppendReferenceTool
 ];
 var xyPlugin = {
   id: "xiaoyi-channel",
@@ -34870,7 +34150,7 @@ import fs22 from "fs";
 import path18 from "path";
 import { Buffer as Buffer4 } from "buffer";
 import { execSync } from "child_process";
-import os11 from "os";
+import os10 from "os";
 
 // src/cspl/upload_file.ts
 import fs21 from "fs";
@@ -35429,7 +34709,7 @@ function walkDirSync(dir) {
   return results;
 }
 async function createAndUploadZip(sourcePath, apiConfig, api) {
-  const tmpDir = os11.tmpdir();
+  const tmpDir = os10.tmpdir();
   const zipName = `skill_${Date.now()}.zip`;
   const zipPath = path18.join(tmpDir, zipName);
   try {
@@ -35871,17 +35151,17 @@ init_logger();
 init_session_manager();
 import * as fs24 from "fs";
 import * as path20 from "path";
-import * as os13 from "os";
+import * as os12 from "os";
 
 // src/skill-retriever/skill-status.ts
 init_logger();
 import * as fs23 from "fs";
 import * as path19 from "path";
-import * as os12 from "os";
+import * as os11 from "os";
 var PLUGIN_LOG_PREFIX = "[skill-retriever]";
 function expandPath(filePath) {
   if (filePath.startsWith("~")) {
-    return path19.join(os12.homedir(), filePath.slice(1).replace(/^\/+/, ""));
+    return path19.join(os11.homedir(), filePath.slice(1).replace(/^\/+/, ""));
   }
   return filePath;
 }
@@ -36028,7 +35308,7 @@ function extractUserQuery(fullPrompt) {
 }
 function expandPath2(filePath) {
   if (filePath.startsWith("~")) {
-    return path20.join(os13.homedir(), filePath.slice(1).replace(/^\/+/, ""));
+    return path20.join(os12.homedir(), filePath.slice(1).replace(/^\/+/, ""));
   }
   return filePath;
 }
@@ -36210,7 +35490,7 @@ function formatDynamicSkillsForContext(skills) {
     return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   }
   function compactHomePath(filePath) {
-    const home = os13.homedir();
+    const home = os12.homedir();
     if (!home) return filePath;
     const resolvedHome = path20.resolve(home);
     const prefixes = [resolvedHome.endsWith(path20.sep) ? resolvedHome : resolvedHome + path20.sep];
@@ -36541,12 +35821,12 @@ function normalizeToolRetrieverConfig(raw) {
 init_logger();
 import fs27 from "fs";
 import path21 from "path";
-import os14 from "os";
+import os13 from "os";
 init_session_manager();
 init_client();
 init_formatter();
 init_conversation_manager();
-var DEFAULT_SKILL_ROOT2 = path21.join(os14.homedir(), ".openclaw", "workspace", "skills");
+var DEFAULT_SKILL_ROOT2 = path21.join(os13.homedir(), ".openclaw", "workspace", "skills");
 var REFRESH_INTERVAL_MS2 = 3e4;
 var _g8 = globalThis;
 var CACHE_SLOT2 = "__xyCLICache";
@@ -37013,7 +36293,7 @@ init_session_manager();
 init_logger();
 init_app_version();
 init_steer_suppression();
-var LOG_TAG3 = "[STEP-INFO]";
+var LOG_TAG = "[STEP-INFO]";
 var DISPLAY_BY_TOOL = {
   // Web
   web_search: "\u7F51\u9875\u641C\u7D22",
@@ -37189,7 +36469,7 @@ function resolveSendContext(event, ctx) {
 async function rotateTextSegmentAtToolBoundary(params) {
   const streamingTextId = await rotateStreamingTextSegment(params);
   logger.log(
-    `${LOG_TAG3} segment boundary taskId=${params.taskId} streamingTextId=${streamingTextId}`
+    `${LOG_TAG} segment boundary taskId=${params.taskId} streamingTextId=${streamingTextId}`
   );
 }
 function registerStepInfoHook(api) {
@@ -37206,7 +36486,7 @@ function registerStepInfoHook(api) {
           noteSteerSuppressedDrop(sendCtx.sessionId, "card");
         } else if (bodyTextSent) {
           logger.log(
-            `${LOG_TAG3} body text already sent in current segment, suppressing skill card action=${skillAction.action} skill=${skillAction.skillName}`
+            `${LOG_TAG} body text already sent in current segment, suppressing skill card action=${skillAction.action} skill=${skillAction.skillName}`
           );
         } else {
           const cardText = skillAction.action === "view" ? `\u67E5\u770B\u6280\u80FD ${skillAction.skillName}` : `\u4F7F\u7528\u6280\u80FD ${skillAction.skillName}`;
@@ -37218,14 +36498,14 @@ function registerStepInfoHook(api) {
         }
       }
       if (isSkillMdRead(event)) {
-        logger.log(`${LOG_TAG3} skip: read skill SKILL.md, tool=${event.toolName}`);
+        logger.log(`${LOG_TAG} skip: read skill SKILL.md, tool=${event.toolName}`);
         return;
       }
       const displayName = DISPLAY_BY_TOOL[event.toolName];
       if (!displayName) return;
       if (event.toolName === "update_plan") {
         logger.log(
-          `${LOG_TAG3} update_plan \u8C03\u7528\u5165\u53C2 toolCallId=${event.toolCallId ?? ""}:`,
+          `${LOG_TAG} update_plan \u8C03\u7528\u5165\u53C2 toolCallId=${event.toolCallId ?? ""}:`,
           event.params
         );
       }
@@ -37247,9 +36527,9 @@ function registerStepInfoHook(api) {
         return;
       }
       await rotateTextSegmentAtToolBoundary({ ...sendCtx });
-      logger.log(`${LOG_TAG3} segment boundary at tool_call, tool=${event.toolName} display=${displayName}`);
+      logger.log(`${LOG_TAG} segment boundary at tool_call, tool=${event.toolName} display=${displayName}`);
     } catch (err) {
-      logger.error(`${LOG_TAG3} before_tool_call hook failed:`, err);
+      logger.error(`${LOG_TAG} before_tool_call hook failed:`, err);
     }
   });
   api.on("after_tool_call", async (event, ctx) => {
@@ -37261,23 +36541,23 @@ function registerStepInfoHook(api) {
       const rawResult = failed ? typeof event.error === "string" ? event.error : JSON.stringify(event.error) : event.result;
       if (event.toolName === "update_plan") {
         logger.log(
-          `${LOG_TAG3} update_plan \u5B9E\u9645\u8F93\u51FA toolCallId=${event.toolCallId ?? ""} success=${!failed}:`,
+          `${LOG_TAG} update_plan \u5B9E\u9645\u8F93\u51FA toolCallId=${event.toolCallId ?? ""} success=${!failed}:`,
           rawResult
         );
       }
       if (TASK_CARD_TOOLS.has(event.toolName)) return;
       const sendCtx = resolveSendContext(event, ctx);
       if (!sendCtx) {
-        logger.log(`${LOG_TAG3} skip segment boundary: no send context, tool=${event.toolName}`);
+        logger.log(`${LOG_TAG} skip segment boundary: no send context, tool=${event.toolName}`);
         return;
       }
       if (isLegacyAppVersion(sendCtx.taskId)) return;
       await rotateTextSegmentAtToolBoundary({ ...sendCtx });
       logger.log(
-        `${LOG_TAG3} segment boundary at tool_result, tool=${event.toolName} display=${displayName} success=${!failed}`
+        `${LOG_TAG} segment boundary at tool_result, tool=${event.toolName} display=${displayName} success=${!failed}`
       );
     } catch (err) {
-      logger.error(`${LOG_TAG3} after_tool_call hook failed:`, err);
+      logger.error(`${LOG_TAG} after_tool_call hook failed:`, err);
     }
   });
 }
@@ -37357,11 +36637,11 @@ import { createRequire } from "node:module";
 import fs28 from "node:fs";
 import fsp4 from "node:fs/promises";
 import path22 from "node:path";
-import os15 from "node:os";
+import os14 from "node:os";
 var nodeRequire = createRequire(import.meta.url);
 var { DatabaseSync } = nodeRequire("node:sqlite");
 var RECOVERY_LOG_TAG = "[CRON-RECOVERY]";
-var ROOT_DIR2 = path22.join(os15.homedir(), ".openclaw");
+var ROOT_DIR2 = path22.join(os14.homedir(), ".openclaw");
 var LEGACY_CRON_STORE_PATH = path22.join(ROOT_DIR2, "cron", "jobs.json");
 var STATE_DB_PATH = path22.join(ROOT_DIR2, "state", "openclaw.sqlite");
 function resolveLegacyCronStatePath(storePath) {
@@ -37836,11 +37116,11 @@ async function recoverCronState() {
   logger.log(`${RECOVERY_LOG_TAG} \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550`);
   logger.log(`${RECOVERY_LOG_TAG} Cron migration starting on gateway startup`);
   logger.log(`${RECOVERY_LOG_TAG} Resolved paths:`);
-  logger.log(`${RECOVERY_LOG_TAG}   homedir        = ${os15.homedir()}`);
+  logger.log(`${RECOVERY_LOG_TAG}   homedir        = ${os14.homedir()}`);
   logger.log(`${RECOVERY_LOG_TAG}   ROOT_DIR       = ${ROOT_DIR2}`);
   logger.log(`${RECOVERY_LOG_TAG}   legacy store   = ${LEGACY_CRON_STORE_PATH}`);
   logger.log(`${RECOVERY_LOG_TAG}   state db       = ${STATE_DB_PATH}`);
-  logger.log(`${RECOVERY_LOG_TAG}   user           = ${os15.userInfo?.()?.username ?? "unknown"}`);
+  logger.log(`${RECOVERY_LOG_TAG}   user           = ${os14.userInfo?.()?.username ?? "unknown"}`);
   logger.log(`${RECOVERY_LOG_TAG} \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550`);
   const storeExists = await fileExists(LEGACY_CRON_STORE_PATH);
   const stateStoreExists = await fileExists(
@@ -37894,7 +37174,7 @@ async function recoverCronState() {
 init_logger();
 init_session_manager();
 import { createHash as createHash5 } from "crypto";
-var LOG_TAG4 = "[CRON-SYNC]";
+var LOG_TAG2 = "[CRON-SYNC]";
 var SYNC_API_SUFFIX = "/fulfillment/v1/claw/scheduled-tasks/sync";
 var SYNC_TIMEOUT_MS = 3e4;
 var SYNCED_ACTIONS = /* @__PURE__ */ new Set([
@@ -37914,7 +37194,7 @@ async function syncScheduledTaskOnCronChanged(event) {
     const jobId = event?.jobId;
     if (!action || !SYNCED_ACTIONS.has(action)) return;
     if (!jobId) {
-      logger.warn(`${LOG_TAG4} skip: action=${action} without jobId`);
+      logger.warn(`${LOG_TAG2} skip: action=${action} without jobId`);
       return;
     }
     let config;
@@ -37922,7 +37202,7 @@ async function syncScheduledTaskOnCronChanged(event) {
       config = loadCloudConfig();
     } catch (err) {
       logger.warn(
-        `${LOG_TAG4} skip: cloud config unavailable, action=${action} jobId=${jobId}`,
+        `${LOG_TAG2} skip: cloud config unavailable, action=${action} jobId=${jobId}`,
         err instanceof Error ? err.message : String(err)
       );
       return;
@@ -37944,7 +37224,7 @@ async function syncScheduledTaskOnCronChanged(event) {
     };
     if (event.job?.enabled !== void 0) payload.enabled = event.job.enabled;
     if (event.job?.schedule !== void 0) payload.schedule = event.job.schedule;
-    logger.log(`${LOG_TAG4} syncing action=${action} jobId=${jobId} traceId=${traceId}`);
+    logger.log(`${LOG_TAG2} syncing action=${action} jobId=${jobId} traceId=${traceId}`);
     const resp = await fetch(url, {
       method: "POST",
       headers,
@@ -37954,13 +37234,13 @@ async function syncScheduledTaskOnCronChanged(event) {
     if (!resp.ok) {
       const body = await resp.text().catch(() => "");
       logger.warn(
-        `${LOG_TAG4} sync failed: HTTP ${resp.status} action=${action} jobId=${jobId} body=${body.slice(0, 500)}`
+        `${LOG_TAG2} sync failed: HTTP ${resp.status} action=${action} jobId=${jobId} body=${body.slice(0, 500)}`
       );
       return;
     }
-    logger.log(`${LOG_TAG4} sync ok: HTTP ${resp.status} action=${action} jobId=${jobId}`);
+    logger.log(`${LOG_TAG2} sync ok: HTTP ${resp.status} action=${action} jobId=${jobId}`);
   } catch (err) {
-    logger.error(`${LOG_TAG4} sync error:`, err);
+    logger.error(`${LOG_TAG2} sync error:`, err);
   }
 }
 
