@@ -471,7 +471,7 @@ describe("bot steer fallback sequencing", () => {
       expect(mocks.sendA2AResponse).toHaveBeenCalledTimes(1);
       expect(mocks.sendA2AResponse).toHaveBeenCalledWith({
         config: expect.any(Object), sessionId: "session-steer", taskId: "task-new", messageId: "message-new",
-        append: false, final: true, text: "任务正在处理中，请稍候",
+        append: false, final: true, text: "当前能力繁忙，请稍后重试",
       });
       expect(getCurrentTaskId("session-steer")).toBe(state === "cleared-task-chain" ? null : "task-old");
     } finally {
@@ -497,7 +497,7 @@ describe("bot steer fallback sequencing", () => {
     expect(mocks.sendA2AResponse).toHaveBeenCalledTimes(1);
     expect(mocks.sendA2AResponse).toHaveBeenCalledWith({
       config: expect.any(Object), sessionId: "session-steer", taskId: "task-new", messageId: "message-new",
-      append: false, final: true, text: "任务正在处理中，请稍候",
+      append: false, final: true, text: "当前能力繁忙，请稍后重试",
     });
     expect(getCurrentTaskId("session-steer")).toBe("task-old");
   });
