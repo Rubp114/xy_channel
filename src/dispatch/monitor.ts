@@ -90,6 +90,8 @@ export async function monitorXYProvider(opts: MonitorXYOpts = {}): Promise<void>
     if (!pending) return;
     pendingTurns.delete(sessionId);
     pending.evicted = true;
+    // 从排队登记中同步移除：已挤占（补空 final）的任务不再参与 30s 排队保活。
+    admission.removeQueuedMessage(sessionId, pending.taskId);
     if (pending.cancelReceived) return;
     // 与 steer 成功相同：被挤占且未取消的历史 task 补一个空 final。
     void sendA2AResponse({
@@ -289,6 +291,8 @@ export async function monitorXYProvider(opts: MonitorXYOpts = {}): Promise<void>
           // 排队任务尚未创建 run：按 taskId 精确取消，不能误 abort 当前活跃 run。
           pending.evicted = true;
           pending.cancelReceived = true;
+          // 与挤占同理：已应答 cancel 的排队任务不再参与 30s 排队保活。
+          admission.removeQueuedMessage(sessionId, cancelTaskId);
           void sendTasksCancelResponse({
             config: account,
             sessionId,

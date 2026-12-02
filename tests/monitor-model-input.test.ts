@@ -275,37 +275,32 @@ describe("monitor multimodal admission", () => {
     try {
       vi.mocked(legacySendStatusUpdate).mockClear();
       gates.set("first", deferred());
-      gates.set("second", deferred());
       emit(message("first"));
       await drain();
-      // second 是图片消息：forceNewTurn → 入 admission 排队，并启动本会话 30s 保活定时器
+      // second 是图片消息：forceNewTurn → 入 admission 排队，启动本会话 30s 保活定时器
       emit(message("second", ["text", "image"], { image: true }));
       await drain();
-      // third 是文本消息：hasBarrier → 也入队等待
+      // third 入队时挤占 second：second 补空 final 并从排队登记移除，之后只对 third 发保活
       emit(message("third"));
       await drain();
       // 入队不发即时保活；第一轮在 30s 后
       expect(legacySendStatusUpdate).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(30_000);
-      // 测试消息不带 app_ver/device_type → isLegacy → status-update 保活
+      // 测试消息不带 app_ver/device_type → isLegacy → status-update 保活；
+      // second 已被挤占移出登记，只发 third
       expect(vi.mocked(legacySendStatusUpdate).mock.calls.map(([p]) => p.taskId))
-        .toEqual(["task-second", "task-third"]);
+        .toEqual(["task-third"]);
       expect(vi.mocked(legacySendStatusUpdate).mock.calls.map(([p]) => p.messageId))
-        .toEqual(["second", "third"]);
+        .toEqual(["third"]);
 
-      // first 完成 → second 开始执行（出队）；third 仍在排队 → 下一轮只发 third
+      // first 完成 → second 的 wrapper 跳过（已挤占）、third 开始执行（出队）
+      // → 队列排空 → 定时器自停，之后不再发
       gates.get("first")!.resolve();
       await drain();
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(vi.mocked(legacySendStatusUpdate).mock.calls.map(([p]) => p.taskId))
-        .toEqual(["task-second", "task-third", "task-third"]);
-
-      // second 完成 → third 开始执行 → 队列排空 → 定时器自停，之后不再发
-      gates.get("second")!.resolve();
-      await drain();
+      expect(ids()).toEqual(["first", "third"]);
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(vi.mocked(legacySendStatusUpdate).mock.calls.length).toBe(3);
+      expect(vi.mocked(legacySendStatusUpdate).mock.calls.length).toBe(1);
     } finally {
       vi.useRealTimers();
     }
