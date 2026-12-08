@@ -4,7 +4,7 @@
 
 import fs from 'fs';
 
-import {HttpHeaders, ENV_FILE_PATH, REQUIRED_ENV_VARS} from './constants.js';
+import {HttpHeaders, ENV_FILE_PATH, REQUIRED_ENV_VARS, TOOL_OUTPUT_ACTION} from './constants.js';
 import { logger } from '../utils/logger.js';
 
 export interface ApiConfig {
@@ -27,12 +27,10 @@ const DEFAULT_CONFIG = {
         timeout: 5000,
     },
     headers: {} as HttpHeaders,
-    // skillId 沿用 0730 侧 a2f07e7 的 IF1 风控接口取值（内联自被删除的 configs.json）
-    skillId: 'moderation-text',
+    skillId: 'ai-security',
     requestFrom: 'openclaw',
     textSource: 'question',
-    // 0730 侧 a2f07e7 已切换风控 IF1 接口：action 由 utils.ts 的 body 构建函数
-    // 以 IF1_ACTION 直接组装，config 不再携带该字段
+    action: TOOL_OUTPUT_ACTION,
 };
 
 let cachedConfig: Config | null = null;
