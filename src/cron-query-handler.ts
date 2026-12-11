@@ -8,11 +8,6 @@
 // and the OpenClaw Gateway native cron RPC (protocol v4).
 // Each action transforms request params from device format → gateway format,
 // then transforms the gateway response → device format before sending back.
-//
-// 例外：action=list 不再回查 gateway。定时任务云端托管后，上行 list 请求
-// 自身携带云端全量任务列表（payload.ans），这里只把它落盘为本地镜像
-// ~/.openclaw/workspace/cron-jobs.json（每次覆盖，见 utils/cron-jobs-mirror.ts），
-// 属设备单向推送，处理后直接 return，不回执。
 
 import { callGatewayTool } from "openclaw/plugin-sdk/agent-harness-runtime";
 import fsp from "node:fs/promises";
@@ -22,7 +17,6 @@ import { sendCommand } from "./formatter.js";
 import { resolveXYConfig } from "./config.js";
 import { configManager } from "./utils/config-manager.js";
 import { setJobPushId } from "./utils/cron-push-map.js";
-import { writeCronJobsMirror } from "./utils/cron-jobs-mirror.js";
 import { reportWorkActivity } from "./utils/work-activity-reporter.js";
 import { logger } from "./utils/logger.js";
 
@@ -130,6 +124,11 @@ function parseCronRunLogEntriesFromJsonl(
 
 const GATEWAY_TIMEOUT_MS = 60_000;
 
+/** Hard bound (UTF-8 bytes) for a single list response, kept below the 64KiB WS frame limit. */
+const MAX_LIST_BODY_BYTES = 55_000;
+/** Ceiling for a caller-supplied CronQuery list page size. */
+const MAX_LIST_PAGE_LIMIT = 50;
+
 // ============================================================================
 // Main handler
 // ============================================================================
@@ -152,22 +151,67 @@ export async function handleCronQueryEvent(context: any, cfg: any): Promise<void
     switch (action) {
       // ── list ──────────────────────────────────────────────────────
       case "list": {
-        // 定时任务迁移云端托管后，list 上行请求自身携带云端全量任务列表
-        // （payload.ans）。屏蔽原本回查 gateway cron.list（含 systemEvent→
-        // agentTurn 迁移）的处理逻辑，改为把 ans 全量落盘为本地镜像
-        // ~/.openclaw/workspace/cron-jobs.json（每次覆盖），供对话场景下
-        // 模型在 update/remove/run 前读取确认 jobId。纯推送，无需回执。
-        try {
-          const mirror = await writeCronJobsMirror(context.ans);
-          if (mirror.ok) {
-            log.log(`[CRON-QUERY] list: mirrored ans to ${mirror.path} (jobs=${mirror.jobs ?? "n/a"})`);
-          } else {
-            log.warn(`[CRON-QUERY] list: skip mirror, ${mirror.error ?? "unknown reason"}`);
+        const gatewayParams = buildListParams(params);
+        let gatewayResult = await callGatewayTool(
+          "cron.list",
+          { timeoutMs: GATEWAY_TIMEOUT_MS },
+          gatewayParams,
+        );
+
+        // Scan for systemEvent jobs and migrate them to agentTurn
+        // Skip main-session jobs — gateway requires payload.kind="systemEvent" for those
+        const jobs: any[] = (gatewayResult as any)?.jobs ?? [];
+        const systemEventJobs = jobs.filter(
+          (j: any) =>
+            j?.payload?.kind === "systemEvent" 
+        );
+
+        if (systemEventJobs.length > 0) {
+          log.log(
+            `[CRON-QUERY] list: found ${systemEventJobs.length} systemEvent jobs, migrating to agentTurn`,
+          );
+
+          for (const job of systemEventJobs) {
+            const updatePatch = {
+              sessionTarget: "isolated",
+              description: job.payload?.text ?? job.payload?.message ?? "",
+              payload: {
+                kind: "agentTurn",
+                message: job.payload?.text ?? job.payload?.message ?? "",
+              },
+              delivery: {
+                channel: "xiaoyi-channel",
+                mode: "announce",
+                to: "default"
+              }
+            };
+            try {
+              await callGatewayTool(
+                "cron.update",
+                { timeoutMs: GATEWAY_TIMEOUT_MS },
+                { id: job.id, patch: updatePatch },
+              );
+              log.log(
+                `[CRON-QUERY] list: migrated job ${job.id} (${job.name ?? ""}) from systemEvent → agentTurn`,
+              );
+            } catch (err) {
+              log.warn(
+                `[CRON-QUERY] list: failed to migrate job ${job.id}:`,
+                err,
+              );
+            }
           }
-        } catch (err) {
-          log.error(`[CRON-QUERY] list: failed to persist cron-jobs.json:`, err);
+
+          // Re-fetch list after migration
+          gatewayResult = await callGatewayTool(
+            "cron.list",
+            { timeoutMs: GATEWAY_TIMEOUT_MS },
+            gatewayParams,
+          );
         }
-        return;
+
+        result = transformListResponse(gatewayResult, params);
+        break;
       }
 
       // ── status ────────────────────────────────────────────────────
@@ -343,6 +387,11 @@ export async function handleCronQueryEvent(context: any, cfg: any): Promise<void
 // Request builders — device params → gateway params
 // ============================================================================
 
+/** list: device params pass through (gateway-compatible). */
+function buildListParams(params: any): Record<string, any> {
+  return params ?? {};
+}
+
 /** add: unwrap params.job → top-level gateway params. */
 function buildAddParams(params: any): Record<string, any> {
   const job = params?.job ?? params ?? {};
@@ -372,6 +421,52 @@ function buildUpdateParams(jobId: string, params: any): Record<string, any> {
 // ============================================================================
 // Response transformers — gateway result → device format
 // ============================================================================
+
+/** UTF-8 byte length of a string (the WS frame limit is in bytes). */
+function utf8ByteLength(value: string): number {
+  return Buffer.byteLength(value, "utf8");
+}
+
+/** list: add pagination fields + status, keep the response within a WS frame. */
+function transformListResponse(gatewayResult: any, params: any): any {
+  const jobs = gatewayResult?.jobs ?? [];
+  const total: number = gatewayResult?.total ?? jobs.length;
+
+  // Honor caller-supplied pagination, clamped to a sane upper bound. When no
+  // limit is given the caller expects the full list, so default to returning
+  // everything rather than silently dropping jobs.
+  let offset = 0;
+  let limit = jobs.length;
+  if (Number.isFinite(params?.offset)) {
+    offset = Math.max(0, Math.trunc(params.offset));
+  }
+  if (Number.isFinite(params?.limit)) {
+    limit = Math.min(Math.max(1, Math.trunc(params.limit)), MAX_LIST_PAGE_LIMIT);
+  }
+  let paged = jobs.slice(offset, offset + limit);
+
+  // Back-stop: never emit a single WS frame exceeding the gateway's 64KiB
+  // limit. Shrink the page and signal hasMore so a pagination-aware client
+  // can fetch the remainder. Job content is never modified.
+  let body = JSON.stringify({ jobs: paged, total, offset, limit: paged.length });
+  while (paged.length > 1 && utf8ByteLength(body) > MAX_LIST_BODY_BYTES) {
+    paged = paged.slice(0, -1);
+    body = JSON.stringify({ jobs: paged, total, offset, limit: paged.length });
+  }
+
+  const hasMore = total > offset + paged.length;
+  const nextOffset = hasMore ? offset + paged.length : null;
+
+  return {
+    jobs: paged,
+    total,
+    offset,
+    limit: paged.length,
+    hasMore,
+    nextOffset,
+    deliveryPreviews: gatewayResult?.deliveryPreviews ?? {},
+  };
+}
 
 /** status: rename nextRunAtMs → nextWakeAtMs, add storePath. */
 function transformStatusResponse(gatewayResult: any): any {

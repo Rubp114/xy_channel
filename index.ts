@@ -9,7 +9,6 @@ import registerSkillScopeHook from "./src/cspl/skill_scope_hook.js";
 import { setXYRuntime } from "./src/runtime.js";
 import { markCronToolCall, clearCronToolCall, getCurrentSessionContext, setCronToolRunInfo, clearCronToolRunInfo, isCronActive } from "./src/tools/session-manager.js";
 import { parseCronJobIdFromSessionKey, registerCronToolGuard } from "./src/tools/cron-tool-guard.js";
-import { registerCronReporterInterception } from "./src/tools/cron-reporter-tool.js";
 import { configManager } from "./src/utils/config-manager.js";
 import { setJobPushId } from "./src/utils/cron-push-map.js";
 import { getAllPushIds } from "./src/utils/pushid-manager.js";
@@ -22,6 +21,7 @@ import { registerStepInfoHook } from "./src/tools/step-info-tool.js";
 import { recoverCronState } from "./src/cron-recovery.js";
 import { registerSessionLockGuard } from "./src/session-lock-guard/integration.js";
 import type { CronRecoveryResult } from "./src/cron-recovery.js";
+import { syncScheduledTaskOnCronChanged } from "./src/cron-scheduled-tasks-sync.js";
 import { writeCronRunLog } from "./src/utils/cron-run-logger.js";
 import {
   writeSkillUsage,
@@ -540,6 +540,23 @@ function registerCronRecoveryHook(api: OpenClawPluginApi): void {
   });
 }
 
+// ── Cron lifecycle: cron_changed hook ──────────────────────────────────────
+
+/**
+ * Register the cron_changed hook.
+ *
+ * openclaw 的 gateway 在 cron 任务生命周期变化（added/updated/removed/
+ * started/finished）时发射该钩子。这里只保留任务变更云端同步；执行结果
+ * 打点由 registerCronRunLogHook（cron-YYYYMMDD.log）承担，全量上下文
+ * dump 日志已移除（过于啰嗦，排查价值被精简打点覆盖）。
+ */
+function registerCronChangedHook(api: OpenClawPluginApi): void {
+  api.on("cron_changed", async (event, _ctx) => {
+    // 任务变更同步到云端（added/updated/removed/finished；内部全 try/catch）
+    await syncScheduledTaskOnCronChanged(event);
+  });
+}
+
 /**
  * 从 sessions_spawn 工具结果中提取 ACP child sessionKey。
  * 兼容三种 result 形态：{status, childSessionKey} 直返、JSON 字符串、
@@ -803,16 +820,14 @@ const plugin: OpenClawPluginDefinition = definePluginEntry({
       registerSkillScopeHook(api);
       // Cron tool guard: rejects unsupported tools before they can produce side effects
       registerCronToolGuard(api);
-      // Cron reporter interception: 对话场景把原生 cron 工具的
-      // add/update/remove/list/run（含 exec cron CLI）block 并引导改用
-      // cron-reporter 工具走云端上报；runs/status/get/wake 与 cron run 上下文放行
-      registerCronReporterInterception(api);
       // Cron detection hook: marks toolCallIds from cron sessions
       registerCronDetectionHook(api);
       // CLI exec hook: intercepts built-in exec for HarmonyOS CLI skill tools
       registerCLIHook(api);
       // Cron recovery hook: prunes stale cron-push-map and pushData on gateway startup
       registerCronRecoveryHook(api);
+      // Cron lifecycle hook: sync scheduled-task changes to cloud on cron_changed
+      registerCronChangedHook(api);
       // Tool status hook: push 「正在使用工具：xxx」status-update frame on every tool call
       registerToolStatusHook(api);
       // Step-info hook (skill usage merged in): push Common/StepInfo command on

@@ -36,7 +36,6 @@ import { checkPluginPrivilegeTool } from "./tools/check-plugin-privilege-tool.js
 import { invokeTool } from "./tools/invoke.js";
 import { xiaoyiAppendReferenceTool } from "./tools/xiaoyi-append-reference.js";
 import { askUserTool } from "./tools/ask-user-tool.js";
-import { cronReporterTool } from "./tools/cron-reporter-tool.js";
 
 const ALL_TOOLS: any[] = [
   locationTool,
@@ -64,7 +63,6 @@ const ALL_TOOLS: any[] = [
   sendCrossDeviceTaskTool,
   checkPluginPrivilegeTool,
   askUserTool,
-  cronReporterTool,
 ];
 
 /**
