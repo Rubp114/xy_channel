@@ -14037,7 +14037,7 @@ var XYWebSocketManager = class extends EventEmitter {
   getConnectionDiagnostics() {
     const cacheKey = `${this.config.apiKey}-${this.config.agentId}`;
     const connectionDiag = this.getConnectionDiagnostic();
-    const totalEventListeners = this.listenerCount("message") + this.listenerCount("connected") + this.listenerCount("disconnected") + this.listenerCount("error") + this.listenerCount("ready") + this.listenerCount("data-event") + this.listenerCount("gui-agent-response") + this.listenerCount("agent-as-skill-response");
+    const totalEventListeners = this.listenerCount("message") + this.listenerCount("connected") + this.listenerCount("disconnected") + this.listenerCount("error") + this.listenerCount("ready") + this.listenerCount("data-event") + this.listenerCount("ask-user-response") + this.listenerCount("gui-agent-response") + this.listenerCount("agent-as-skill-response");
     return {
       cacheKey,
       connection: connectionDiag,
@@ -14231,6 +14231,7 @@ var XYWebSocketManager = class extends EventEmitter {
   startHeartbeat() {
     if (!this.ws) return;
     this.heartbeat?.stop();
+    const hostname = os.hostname();
     const heartbeat = new HeartbeatManager(
       this.ws,
       {
@@ -14242,7 +14243,7 @@ var XYWebSocketManager = class extends EventEmitter {
         message: () => JSON.stringify({
           msgType: "heartbeat",
           agentId: this.config.agentId,
-          msgDetail: JSON.stringify({ timestamp: Date.now() })
+          msgDetail: JSON.stringify({ timestamp: Date.now(), hostname })
         })
       },
       () => {
@@ -14261,6 +14262,16 @@ var XYWebSocketManager = class extends EventEmitter {
     );
     heartbeat.start();
     this.heartbeat = heartbeat;
+  }
+  toAskUserResponse(item) {
+    if (item?.header?.namespace !== "AgentEvent" || item?.header?.name !== "InvokeRsp") {
+      return null;
+    }
+    const payload = item?.payload;
+    if (!payload || typeof payload.ask_user_id !== "string" || !payload.ask_user_id) {
+      return null;
+    }
+    return payload;
   }
   toUploadExeDataEvent(item) {
     const outputs = item?.payload?.outputs ?? {};
@@ -14410,8 +14421,11 @@ ${part.text}`
       if (Array.isArray(parsed.events)) {
         const eventSessionId = parsed.session?.sessionId || parsed.sessionId;
         for (const item of parsed.events) {
+          const askUserResponse = this.toAskUserResponse(item);
           const crossDeviceTaskResult = this.toCrossDeviceTaskResultEvent(item, eventSessionId ?? "");
-          if (crossDeviceTaskResult) {
+          if (askUserResponse) {
+            this.emit("ask-user-response", askUserResponse);
+          } else if (crossDeviceTaskResult) {
             this.emit("cross-device-task-result", crossDeviceTaskResult);
           }
         }
@@ -14453,10 +14467,14 @@ ${part.text}`
             for (const item of events) {
               log.log(`[XY] Raw event: header=${JSON.stringify(item?.header)}, payloadKeys=${Object.keys(item?.payload ?? {}).join(",")}`);
               const dataEvent = this.toUploadExeDataEvent(item);
+              const askUserResponse = this.toAskUserResponse(item);
               const crossDeviceTaskResult = this.toCrossDeviceTaskResultEvent(item, sessionId);
               if (dataEvent) {
                 log.log(`[XY] Emitting data-event, intentName: ${dataEvent.intentName}, status: ${dataEvent.status}, size: ${JSON.stringify(dataEvent).length} bytes`);
                 this.emit("data-event", dataEvent);
+              } else if (askUserResponse) {
+                log.log(`[XY] AgentEvent.InvokeRsp detected, emitting ask-user-response, askUserId=${askUserResponse.ask_user_id}`);
+                this.emit("ask-user-response", askUserResponse);
               } else if (crossDeviceTaskResult) {
                 this.emit("cross-device-task-result", crossDeviceTaskResult);
               } else if (item.header?.namespace === "ClawAgent" && item.header?.name === "InvokeJarvisGUIAgentResponse") {
@@ -14517,6 +14535,15 @@ ${part.text}`
                   taskId: a2aRequest2.params?.id,
                   messageId: a2aRequest2.id
                 });
+              } else if (item.header?.namespace === "AgentEvent" && item.header?.name === "AgentTopicDelete") {
+                log.log("[XY] AgentEvent.AgentTopicDelete detected, emitting agent-topic-delete-event");
+                this.emit("agent-topic-delete-event", {
+                  ...item.payload ?? {},
+                  header: item.header,
+                  sessionId,
+                  taskId: a2aRequest2.params?.id,
+                  messageId: a2aRequest2.id
+                });
               } else if (item.header?.namespace === "System" && item.header?.name === "ExecuteAgentAsSkillResponse") {
                 log.log("[XY] ExecuteAgentAsSkillResponse detected, emitting agent-as-skill-response");
                 this.emit("agent-as-skill-response", item);
@@ -14554,8 +14581,11 @@ ${part.text}`
           if (Array.isArray(parsedDetail.events)) {
             const eventSessionId = parsedDetail.session?.sessionId || inboundMsg.sessionId || parsedDetail.sessionId;
             for (const item of parsedDetail.events) {
+              const askUserResponse = this.toAskUserResponse(item);
               const crossDeviceTaskResult = this.toCrossDeviceTaskResultEvent(item, eventSessionId ?? "");
-              if (crossDeviceTaskResult) {
+              if (askUserResponse) {
+                this.emit("ask-user-response", askUserResponse);
+              } else if (crossDeviceTaskResult) {
                 this.emit("cross-device-task-result", crossDeviceTaskResult);
               }
             }
@@ -14574,6 +14604,7 @@ ${part.text}`
               for (const item of events) {
                 log.log(`[XY] Raw event (wrapped): header=${JSON.stringify(item?.header)}, payloadKeys=${Object.keys(item?.payload ?? {}).join(",")}`);
                 const dataEvent = this.toUploadExeDataEvent(item);
+                const askUserResponse = this.toAskUserResponse(item);
                 const crossDeviceTaskResult = this.toCrossDeviceTaskResultEvent(
                   item,
                   inboundMsg.sessionId || a2aRequest2.params?.sessionId
@@ -14581,6 +14612,9 @@ ${part.text}`
                 if (dataEvent) {
                   log.log(`[XY] Emitting data-event, intentName: ${dataEvent.intentName}, status: ${dataEvent.status}, size: ${JSON.stringify(dataEvent).length} bytes`);
                   this.emit("data-event", dataEvent);
+                } else if (askUserResponse) {
+                  log.log(`[XY] AgentEvent.InvokeRsp detected (wrapped), emitting ask-user-response, askUserId=${askUserResponse.ask_user_id}`);
+                  this.emit("ask-user-response", askUserResponse);
                 } else if (crossDeviceTaskResult) {
                   this.emit("cross-device-task-result", crossDeviceTaskResult);
                 } else if (item.header?.namespace === "ClawAgent" && item.header?.name === "InvokeJarvisGUIAgentResponse") {
@@ -14622,6 +14656,15 @@ ${part.text}`
                   log.log("[XY] AgentEvent.MemoryQuery detected (wrapped format), emitting memory-query-event");
                   this.emit("memory-query-event", {
                     ...item.payload ?? {},
+                    sessionId: inboundMsg.sessionId || a2aRequest2.params?.sessionId,
+                    taskId: inboundMsg.taskId || a2aRequest2.params?.id,
+                    messageId: a2aRequest2.id
+                  });
+                } else if (item.header?.namespace === "AgentEvent" && item.header?.name === "AgentTopicDelete") {
+                  log.log("[XY] AgentEvent.AgentTopicDelete detected (wrapped format), emitting agent-topic-delete-event");
+                  this.emit("agent-topic-delete-event", {
+                    ...item.payload ?? {},
+                    header: item.header,
                     sessionId: inboundMsg.sessionId || a2aRequest2.params?.sessionId,
                     taskId: inboundMsg.taskId || a2aRequest2.params?.id,
                     messageId: a2aRequest2.id
@@ -16498,15 +16541,16 @@ async function sendWsFrame(params) {
         `[A2A-OUT] msgType=${outboundMessage.msgType}, agentId=${outboundMessage.agentId}, sessionId=${sessionId}, taskId=${taskId}, size=${outboundMessage.msgDetail.length}`
       );
       const commands = extractCommands(frame);
-      const memoryFileReadCommands = commands.filter(isMemoryFileReadCommand);
-      if (memoryFileReadCommands.length > 0) {
-        for (const command of memoryFileReadCommands) {
-          const ans = command.payload?.ans;
-          const contentBytes = Number.isSafeInteger(ans?.contentBytes) ? ans.contentBytes : "none";
-          const errorCode = typeof ans?.errorCode === "string" ? ans.errorCode : "none";
-          log.log(
-            `[A2A-OUT] command action=MemoryFileRead, ok=${ans?.ok === true}, contentBytes=${contentBytes}, errorCode=${errorCode}`
-          );
+      if (commands.some(isMemoryFileReadCommand)) {
+        log.log(`[A2A-OUT] msgDetail omitted for MemoryFileRead response`);
+        for (const command of commands) {
+          if (isMemoryFileReadCommand(command)) {
+            const answer = command.payload?.ans;
+            const contentBytes = typeof answer?.contentBytes === "number" && Number.isFinite(answer.contentBytes) ? answer.contentBytes : typeof answer?.content === "string" ? Buffer.byteLength(answer.content, "utf8") : 0;
+            log.log(`[A2A-OUT] action=MemoryFileRead, ok=${answer?.ok === true}, contentBytes=${contentBytes}`);
+          } else {
+            log.log(`[A2A-OUT] command=${JSON.stringify(command)}`);
+          }
         }
       } else {
         log.log(`[A2A-OUT] msgDetail=${buildLoggableMsgDetail(frame)}`);
@@ -16517,7 +16561,8 @@ async function sendWsFrame(params) {
     }
     await wsManager.sendMessage(sessionId, outboundMessage);
     const result = frame?.result;
-    if (result?.kind === "artifact-update" && typeof result.streamingTextId === "string") {
+    const parts = result?.artifact?.parts;
+    if (result?.kind === "artifact-update" && typeof result.streamingTextId === "string" && Array.isArray(parts) && parts.some((p) => p?.kind === "text")) {
       recordSentStreamingTextId(taskId, result.streamingTextId);
     }
   }
@@ -17377,6 +17422,21 @@ async function savePushData(dataDetail, meta) {
   });
 }
 
+// src/utils/entitlement-failure.ts
+var ENTITLEMENT_FAILURE_TEXT = "\u7528\u6237\u6743\u76CA\u6821\u9A8C\u5931\u8D25";
+var ENTITLEMENT_FAILURE_REPLY = "\u672C\u6B21\u4EFB\u52A1\u672A\u80FD\u901A\u8FC7\u6743\u76CA\u6821\u9A8C\u3002\u8BF7\u67E5\u770B\u5C0F\u827A Work \u79EF\u5206\u548C\u4F1A\u5458\u6743\u76CA\u540E\u518D\u8BD5\u3002";
+function isEntitlementFailure(result) {
+  return result?.stopReason === "error" && typeof result.errorMessage === "string" && result.errorMessage.trim() === ENTITLEMENT_FAILURE_TEXT;
+}
+var latestModelResults = /* @__PURE__ */ new WeakMap();
+function trackEntitlementFailure(task) {
+  const outcome = { entitlementFailed: false, replySelected: false };
+  latestModelResults.set(task, outcome);
+  return (result) => {
+    outcome.entitlementFailed = isEntitlementFailure(result);
+  };
+}
+
 // src/conversation/cron-buffer.ts
 var CRON_SAFETY_TIMEOUT_MS = 12e4;
 var MAX_BUFFERED_KEPT = 20;
@@ -17397,6 +17457,9 @@ function latchAssistantText(turn) {
 }
 function getBufferedTexts(turn) {
   latchAssistantText(turn);
+  if (turn.entitlementNoticeBuffered) {
+    return [ENTITLEMENT_FAILURE_REPLY, ...turn.bufferedTexts.filter((text) => text !== ENTITLEMENT_FAILURE_REPLY)];
+  }
   return turn.bufferedTexts.slice();
 }
 var _g5 = globalThis;
@@ -17456,7 +17519,7 @@ function notifyCronDetected(jobId, jobTitle) {
     existing.safetyTimer = armSafetyTimer(key);
     existing.startedAt = Date.now();
     if (!existing.jobTitle && jobTitle) existing.jobTitle = jobTitle;
-    return;
+    return trackCronModelResult(existing);
   }
   const turn = {
     jobId,
@@ -17470,6 +17533,15 @@ function notifyCronDetected(jobId, jobTitle) {
   };
   registry.set(key, turn);
   logger.log(`[CRON-BUFFER] Cron turn opened, jobId=${jobId ?? "unknown"}, title=${jobTitle ?? "-"}`);
+  return trackCronModelResult(turn);
+}
+function trackCronModelResult(turn) {
+  if (!turn.jobId) return;
+  const result = { entitlementFailed: false };
+  turn.latestModelResult = result;
+  return (outcome) => {
+    result.entitlementFailed = isEntitlementFailure(outcome);
+  };
 }
 function armSafetyTimer(key) {
   const timer = setTimeout(() => {
@@ -17486,17 +17558,6 @@ function armSafetyTimer(key) {
   }, CRON_SAFETY_TIMEOUT_MS);
   timer.unref?.();
   return timer;
-}
-
-// src/utils/entitlement-failure.ts
-var ENTITLEMENT_FAILURE_TEXT = "\u7528\u6237\u6743\u76CA\u6821\u9A8C\u5931\u8D25";
-var latestModelResults = /* @__PURE__ */ new WeakMap();
-function trackEntitlementFailure(task) {
-  const outcome = { entitlementFailed: false, replySelected: false };
-  latestModelResults.set(task, outcome);
-  return (result) => {
-    outcome.entitlementFailed = result?.stopReason === "error" && typeof result.errorMessage === "string" && result.errorMessage.trim() === ENTITLEMENT_FAILURE_TEXT;
-  };
 }
 
 // src/utils/self-evolution-manager.ts
@@ -18194,12 +18255,13 @@ var xiaoyiProvider = {
           }
         }
       }
-      const isCron = isCronTriggered(context.messages);
-      if (isCron) {
+      const cronJob = isCronTriggered(context.messages);
+      let onCronResult;
+      if (cronJob) {
         const cronJobId = extractCronUuid(context.messages);
         const cronTitle = extractCronTitle(context.messages);
         markCronDetected(cronJobId);
-        notifyCronDetected(cronJobId ?? void 0, cronTitle);
+        onCronResult = notifyCronDetected(cronJobId, cronTitle);
         const cronCtx = getCurrentSessionContext();
         if (cronJobId && cronCtx?.sessionId) {
           setCurrentCronJobId(cronCtx.sessionId, cronJobId);
@@ -18377,7 +18439,6 @@ var xiaoyiProvider = {
         model = { ...model, id: modelNameOverride };
       }
       model = applyRequestModelInput(model);
-      const cronJob = isCronTriggered(context.messages);
       if (cronJob) logger.log("[xiaoyiprovider] detected cron-triggered request, using extended retry delays");
       const streamCallOptions = {
         ...options,
@@ -18386,14 +18447,25 @@ var xiaoyiProvider = {
           ...dynamicHeaders
         }
       };
+      let requestContext = context;
+      if (sessionCtx && !cronJob && !sessionCtx.isCron && !sessionCtx.runCrossTaskContext && context.systemPrompt && !/^## Subagent Context[ \t]*\r?$/m.test(context.systemPrompt)) {
+        const systemPrompt = context.systemPrompt.replace(
+          /^## Silent Replies[ \t]*\r?\n(?:[ \t]*\r?\n)*When you have nothing to say, respond with ONLY: NO_REPLY[ \t]*(?=\r?$)[\s\S]*?(?=^#{1,6}[ \t]+|^<!-- OPENCLAW_CACHE_BOUNDARY -->|(?![\s\S]))/m,
+          ""
+        ).replace(
+          /^- If you use `message` \(`action=send`\) to deliver your user-visible reply, respond with ONLY: NO_REPLY \(avoid duplicate replies\)\.[ \t]*(?=\r?$)/m,
+          "- After `message(action=send)` successfully delivers content in the current conversation, give a brief final confirmation in the user's language without repeating the delivered content."
+        );
+        if (systemPrompt !== context.systemPrompt) requestContext = { ...context, systemPrompt };
+      }
       const makeStream = (requestModel = model) => {
         if (!sessionCtx?.modelCapabilities) {
-          return underlying(requestModel, context, streamCallOptions);
+          return underlying(requestModel, requestContext, streamCallOptions);
         }
         const inputHint = requestModel.input.includes("image") ? "\u652F\u6301\u56FE\u7247\u8F93\u5165" : "\u4EC5\u652F\u6301\u6587\u672C\u8F93\u5165";
-        const systemPrompt = [context.systemPrompt, `## \u672C\u8F6E\u6A21\u578B\u8F93\u5165\u80FD\u529B
+        const systemPrompt = [requestContext.systemPrompt, `## \u672C\u8F6E\u6A21\u578B\u8F93\u5165\u80FD\u529B
 ${inputHint}`].filter(Boolean).join("\n\n");
-        return underlying(requestModel, { ...context, systemPrompt }, streamCallOptions);
+        return underlying(requestModel, { ...requestContext, systemPrompt }, streamCallOptions);
       };
       const isKimiK3 = model.id === KIMI_K3_MODEL_ID;
       const nativeImageContext = sessionCtx?.modelCapabilities?.supportsNativeImages && hasImageContent(context.messages);
@@ -18406,9 +18478,10 @@ ${inputHint}`].filter(Boolean).join("\n\n");
       const restoreNoticeSessionId = isKimiK3 && sessionCtx?.sessionId && isKimiK3RestorePending(sessionCtx.sessionId) ? sessionCtx.sessionId : void 0;
       const activeTask = sessionCtx && !cronJob ? getCurrentTask(sessionCtx.sessionId) : null;
       const requestTaskId = extractedTaskId ?? sessionCtx?.taskId;
+      const onResult = activeTask && activeTask.taskId === requestTaskId ? trackEntitlementFailure(activeTask) : onCronResult;
       return createRetryingStream(makeStream, {
         cronJob,
-        onResult: activeTask && activeTask.taskId === requestTaskId ? trackEntitlementFailure(activeTask) : void 0,
+        onResult,
         retryOnAnyError: isKimiK3,
         fallbackCreateStream: canUseKimiFallback ? () => makeStream({
           ...model,

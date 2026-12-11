@@ -20,7 +20,7 @@ export interface NewRequestPayload {
     businessID: string;
     sceneID: string;
     checkPoint: number;
-    interActionID: number;
+    seqNo: number;
     loginType?: string;
     reqTime?: string;
     message: object;
