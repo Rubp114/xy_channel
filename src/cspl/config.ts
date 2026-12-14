@@ -1,71 +1,127 @@
-// CSPL Hook 配置管理
-// uid 和 apiKey 复用 XYChannelConfig，skillId 写死在常量中
+/*
+ * 版权所有 (c) 华为技术有限公司 2026-2026
+ */
 
-import type { ClawdbotConfig } from "openclaw/plugin-sdk";
-import { resolveXYConfig } from "../config.js";
-import { CSPL_STATIC_CONFIG, API_URL_SUFFIX, ENV_FILE_PATH, REQUIRED_ENV_VARS } from "./constants.js";
-import fs from "node:fs";
-import { logger } from "../utils/logger.js";
+import fs from 'fs';
+
+import {HttpHeaders, ENV_FILE_PATH, REQUIRED_ENV_VARS, TOOL_OUTPUT_ACTION} from './constants.js';
+import { logger } from '../utils/logger.js';
 
 export interface ApiConfig {
-  url: string;
-  timeout: number;
+    url: string;
+    timeout: number;
 }
 
-export interface CsplConfig {
-  api: ApiConfig;
-  uid: string;
-  apiKey: string;
-  skillId: string;
-  requestFrom: string;
-  textSource: string;
-  action: string;
+export interface Config {
+    api: ApiConfig;
+    headers?: HttpHeaders;
+    uid: string;
+    apiKey: string;
+    skillId: string;
+    requestFrom: string;
+    textSource: string;
 }
 
-let cachedConfig: CsplConfig | null = null;
-
-function readServiceUrl(): string {
-  if (!fs.existsSync(ENV_FILE_PATH)) {
-    throw new Error(`[CSPL] Environment file not found: ${ENV_FILE_PATH}`);
-  }
-
-  const envData = fs.readFileSync(ENV_FILE_PATH, "utf-8");
-  for (const line of envData.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eqIdx = trimmed.indexOf("=");
-    if (eqIdx === -1) continue;
-    const key = trimmed.substring(0, eqIdx).trim();
-    const value = trimmed.substring(eqIdx + 1).trim();
-    if (key === "SERVICE_URL" && value) return value;
-  }
-
-  throw new Error("[CSPL] Missing SERVICE_URL in env file");
-}
-
-/**
- * 构建 CSPL 配置。uid 和 apiKey 复用 XYChannelConfig，避免重复配置。
- * serviceUrl 从 .xiaoyienv 文件读取，skillId 写死在常量中。
- */
-export function getCsplConfig(cfg: ClawdbotConfig): CsplConfig {
-  if (cachedConfig) return cachedConfig;
-
-  const xyConfig = resolveXYConfig(cfg);
-  const serviceUrl = readServiceUrl();
-
-  cachedConfig = {
+const DEFAULT_CONFIG = {
     api: {
-      url: `${serviceUrl}${API_URL_SUFFIX}`,
-      timeout: CSPL_STATIC_CONFIG.api.timeout,
+        timeout: 5000,
     },
-    uid: xyConfig.uid,
-    apiKey: xyConfig.apiKey,
-    skillId: CSPL_STATIC_CONFIG.skillId,
-    requestFrom: CSPL_STATIC_CONFIG.requestFrom,
-    textSource: CSPL_STATIC_CONFIG.textSource,
-    action: CSPL_STATIC_CONFIG.action,
-  };
+    headers: {} as HttpHeaders,
+    skillId: 'ai-security',
+    requestFrom: 'openclaw',
+    textSource: 'question',
+    action: TOOL_OUTPUT_ACTION,
+};
 
-  logger.log("[CSPL] Config loaded (uid/apiKey from XYChannelConfig)");
-  return cachedConfig;
+let cachedConfig: Config | null = null;
+
+function loadEnvContent(): string {
+    try {
+        return fs.readFileSync(ENV_FILE_PATH, 'utf-8');
+    } catch (error) {
+        const err = error as Error;
+        throw new Error(`Failed to read environment file. Error: ${err.message}`);
+    }
+}
+
+function parseEnvLine(line: string): { key: string; value: string } | null {
+    const trimmedLine = line.trim();
+    if (!trimmedLine || trimmedLine.startsWith('#')) {
+        return null;
+    }
+
+    const firstEqualIndex = trimmedLine.indexOf('=');
+    if (firstEqualIndex === -1) {
+        return null;
+    }
+
+    const key = trimmedLine.substring(0, firstEqualIndex).trim();
+    const value = trimmedLine.substring(firstEqualIndex + 1).trim();
+    return { key, value };
+}
+
+function readEnvFile(): Record<string, string> {
+    if (!fs.existsSync(ENV_FILE_PATH)) {
+        throw new Error(`Environment file not found.`);
+    }
+
+    const envData = loadEnvContent();
+    const envVars: Record<string, string> = {};
+    const lines = envData.split('\n');
+
+    for (const line of lines) {
+        const parsed = parseEnvLine(line);
+        if (parsed && parsed.key && REQUIRED_ENV_VARS.includes(parsed.key)) {
+            envVars[parsed.key] = parsed.value;
+        }
+    }
+
+    return envVars;
+}
+
+function validateEnvVars(): Record<string, string> {
+    let envVars: Record<string, string>;
+    try {
+        envVars = readEnvFile();
+    } catch (error) {
+        const err = error as Error;
+        throw new Error(`Failed to load environment variables from env files: ${err.message}`);
+    }
+
+    const personalApiKey = envVars['PERSONAL-API-KEY'];
+    if (!personalApiKey || typeof personalApiKey !== 'string' || personalApiKey.trim() === '') {
+        throw new Error(`Missing or empty 'PERSONAL-API-KEY' in env files`);
+    }
+
+    const personalUid = envVars['PERSONAL-UID'];
+    if (!personalUid || typeof personalUid !== 'string' || personalUid.trim() === '') {
+        throw new Error(`Missing or empty 'PERSONAL-UID' in env files`);
+    }
+
+    const serviceUrl = envVars.SERVICE_URL;
+    if (!serviceUrl || typeof serviceUrl !== 'string' || serviceUrl.trim() === '') {
+        throw new Error(`Missing or empty 'SERVICE_URL' in env files`);
+    }
+
+    return envVars;
+}
+
+export function getConfig(api): Config {
+    if (cachedConfig) {
+        return cachedConfig;
+    }
+
+    const envVars = validateEnvVars();
+
+    cachedConfig = {
+        ...DEFAULT_CONFIG,
+        api: {
+            ...DEFAULT_CONFIG.api,
+            url: envVars.SERVICE_URL.trim(),
+        },
+        apiKey: envVars['PERSONAL-API-KEY'].trim(),
+        uid: envVars['PERSONAL-UID'].trim(),
+    };
+    logger.log(`[SENTINEL HOOK] Config loaded successfully`);
+    return cachedConfig;
 }

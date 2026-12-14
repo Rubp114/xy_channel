@@ -51,6 +51,32 @@ export const xyConfigSchema = {
       type: "string",
       description: "Default session ID for push notifications (used when no target is specified, e.g., in cron jobs)",
     },
+    terminalFrameDelayMs: {
+      type: "number",
+      description: "Delay in ms before sending terminal frames (completed status + final) so the content artifact clears downstream pipelines first; 0 disables",
+      default: 300,
+    },
+    pinnedSessionIds: {
+      type: "array",
+      items: { type: "string" },
+      description: "A2A sessionIds that never change (e.g. [\"00000000\"]). For these, clearContext triggers an explicit openclaw session reset (sessions.reset) to isolate context. Set to [] to disable.",
+      default: ["00000000"],
+    },
+    reconnectBaseMs: {
+      type: "number",
+      description: "Base delay in ms for WebSocket reconnect backoff (full jitter)",
+      default: 1000,
+    },
+    reconnectMaxMs: {
+      type: "number",
+      description: "Max cap in ms for WebSocket reconnect backoff",
+      default: 30000,
+    },
+    reconnectFirstMaxMs: {
+      type: "number",
+      description: "First reconnect attempt is uniformly spread over [0, this] ms so mass reconnects after a server outage don't arrive as one burst",
+      default: 3000,
+    },
   },
   required: ["apiKey", "agentId", "uid", "apiId", "pushId"],
 } as const;

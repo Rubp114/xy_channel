@@ -1,8 +1,10 @@
 // Search Calendar Event tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -17,7 +19,7 @@ import type { A2ADataEvent } from "../types.js";
  * - For evening: 18:00:00 to 24:00:00
  * - For a specific time: use ±1 hour range (e.g., for 3PM, use 14:00:00 to 16:00:00)
  */
-export const searchCalendarTool: any = {
+export const searchCalendarTool = {
   name: "search_calendar_event",
   label: "Search Calendar Event",
   description: `检索用户日历中的日程安排。根据时间范围和可选的日程标题进行检索。时间格式必须为：YYYYMMDD hhmmss（例如：20240115 143000）。
@@ -32,6 +34,8 @@ export const searchCalendarTool: any = {
 注意：
 a. 该工具执行时间较长（最多60秒），请勿重复调用，超时或失败时最多重试一次。
 b. 使用该工具之前需获取当前真实时间
+c. 该工具仅支持不超过28天时间范围的日程查询，如果时间区间大于该窗口需要拆分多个时间窗口进行多次查询
+d. 如果查询结果返回-303，代表查询结果为空
 
 回复约束：如果工具返回没有授权或者其他报错，只需要完整描述没有授权或者其他报错内容即可，不需要主动给用户提供解决方案，例如告诉用户如何授权，如何解决报错等都是不需要的，请严格遵守。
 `,
@@ -56,7 +60,10 @@ b. 使用该工具之前需获取当前真实时间
 
   async execute(toolCallId: string, params: any) {
 
-    // Validate parameters
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// Validate parameters
     if (!params.startTime || !params.endTime) {
       throw new Error("Missing required parameters: startTime and endTime are required");
     }
@@ -106,18 +113,8 @@ b. 使用该工具之前需获取当前真实时间
     }
 
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Search calendar tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build SearchCalendarEvent command
 
@@ -168,6 +165,7 @@ b. 使用该工具之前需获取当前真实时间
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 检索日程超时（60秒）", { toolCallId });
         reject(new Error("检索日程超时（60秒）"));
       }, 60000);
 
@@ -191,7 +189,7 @@ b. 使用该工具之前需获取当前真实时间
               ],
             });
           } else {
-            reject(new Error(`检索日程失败: ${event.status}`));
+            reject(new Error(`检索日程失败: ${JSON.stringify(event.outputs)}`));
           }
         }
       };
@@ -206,6 +204,7 @@ b. 使用该工具之前需获取当前真实时间
         taskId,
         messageId,
         command,
+        toolCallId,
       })
         .then(() => {
         })
@@ -215,5 +214,5 @@ b. 使用该工具之前需获取当前真实时间
           reject(error);
         });
     });
-  },
+    },
 };

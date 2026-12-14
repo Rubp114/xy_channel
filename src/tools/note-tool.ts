@@ -1,8 +1,10 @@
 // Note tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -23,7 +25,7 @@ class ToolInputError extends Error {
  * XY note tool - creates a note on user's device.
  * Requires title and content parameters.
  */
-export const noteTool: any = {
+export const noteTool = {
   name: "create_note",
   label: "Create Note",
   description: `在用户设备上创建备忘录。需要提供备忘录标题和内容。
@@ -51,7 +53,10 @@ export const noteTool: any = {
 
   async execute(toolCallId: string, params: any) {
 
-    // Validate parameters — 抛 ToolInputError 而非普通 Error，
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// Validate parameters — 抛 ToolInputError 而非普通 Error，
     // 让 openclaw 返回 400 而非 500，明确告知 LLM 这是参数错误，不应重试。
     if (typeof params.title !== "string" || !params.title) {
       throw new ToolInputError("缺少必填参数 title（备忘录标题）");
@@ -60,16 +65,8 @@ export const noteTool: any = {
       throw new ToolInputError("缺少必填参数 content（备忘录内容）");
     }
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Note tool can only be used during an active conversation.");
-    }
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build CreateNote command
     const command = {
@@ -110,6 +107,7 @@ export const noteTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 创建备忘录超时（60秒）", { toolCallId });
         reject(new Error("创建备忘录超时（60秒）"));
       }, 60000);
 
@@ -132,7 +130,7 @@ export const noteTool: any = {
               ],
             });
           } else {
-            reject(new Error(`创建备忘录失败: ${event.status}`));
+            reject(new Error(`创建备忘录失败: ${JSON.stringify(event.outputs)}`));
           }
         }
       };
@@ -147,6 +145,7 @@ export const noteTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       }).catch((error) => {
         clearTimeout(timeout);
         wsManager.off("data-event", handler);

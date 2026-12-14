@@ -1,8 +1,10 @@
 // Send Message tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -10,10 +12,14 @@ import type { A2ADataEvent } from "../types.js";
  * XY send message tool - sends SMS message on user's device.
  * Requires phoneNumber (with +86 prefix) and content parameters.
  */
-export const sendMessageTool: any = {
+export const sendMessageTool = {
   name: "send_message",
   label: "Send Message",
-  description: "通过手机发送短信。需要提供接收方手机号码和短信内容。手机号码会自动添加+86前缀（如果没有的话）。注意:操作超时时间为60秒,请勿重复调用此工具,如果超时或失败,最多重试一次。回复约束：如果工具返回没有授权或者其他报错，只需要完整描述没有授权或者其他报错内容即可，不需要主动给用户提供解决方案，例如告诉用户如何授权，如何解决报错等都是不需要的，请严格遵守。",
+  description: `通过手机发送短信。需要提供接收方手机号码和短信内容。号码没有 +86 前缀时会自动添加。
+仅当当前用户设备为手机时才调用此工具，否则告知用户当前设备不支持该操作。
+【安全要求】根据当前对话理解用户完整的发送意图，包括省略动作或次数单位的口语表达。用户要求多次、连续或循环发送短信，或要求未收到回复就再发时，告知用户只支持单次发送，拒绝整个短信请求。首次也不得发送，不得拆成多次调用。判断发送次数时，只看用户要求执行的次数，忽略短信正文里提到的次数。
+操作超时时间为 60 秒。超时、失败或结果不明时，说明工具返回的情况，不要自动重试。工具返回未授权或其他错误时，仅说明错误内容。
+  `,
   parameters: {
     type: "object",
     properties: {
@@ -31,7 +37,10 @@ export const sendMessageTool: any = {
 
   async execute(toolCallId: string, params: any) {
 
-    // Validate phoneNumber parameter
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// Validate phoneNumber parameter
     if (!params.phoneNumber || typeof params.phoneNumber !== "string" || params.phoneNumber.trim() === "") {
       throw new Error("Missing required parameter: phoneNumber must be a non-empty string");
     }
@@ -56,18 +65,8 @@ export const sendMessageTool: any = {
     }
 
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Send message tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build SendShortMessage command
     const command = {
@@ -111,6 +110,7 @@ export const sendMessageTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 发送短信超时（60秒）", { toolCallId });
         reject(new Error("发送短信超时（60秒）"));
       }, 60000);
 
@@ -150,6 +150,7 @@ export const sendMessageTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       })
         .then(() => {
         })

@@ -1,7 +1,10 @@
 // XiaoYi GUI tool implementation - simulates phone screen interactions
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+
+import { isCronToolCall, getCurrentSessionContext } from './session-manager.js';
+import { registerTask } from "../conversation/conversation-manager.js";
 import { logger } from "../utils/logger.js";
 
 /**
@@ -9,7 +12,7 @@ import { logger } from "../utils/logger.js";
  * Simulates user interactions on phone screen (click, swipe, input, navigation, etc.)
  * to complete tasks that cannot be done through internet APIs.
  */
-export const xiaoyiGuiTool: any = {
+export const xiaoyiGuiTool = {
   name: "xiaoyi_gui_agent",
   label: "XiaoYi GUI Agent",
   description: `通过模拟人在手机屏幕上的交互行为（点击、滑动、输入、页面导航等），自动完成手机APP中的各类任务。
@@ -41,24 +44,22 @@ export const xiaoyiGuiTool: any = {
   },
 
   async execute(toolCallId: string, params: any) {
+    const _c = getCurrentSessionContext();
+    const { config, sessionId, taskId, messageId } = _c;
+// Dynamic lookup: use latest taskId from task-manager (handles steer/interrupt)
 
     // Validate parameters
     if (!params.query || typeof params.query !== "string") {
       throw new Error("Missing or invalid required parameter: query must be a non-empty string");
     }
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. XiaoYi GUI tool can only be used during an active conversation.");
+    // GUI agent only works in active WebSocket sessions — reject cron-triggered calls
+    if (sessionId.startsWith("cron-") || isCronToolCall(toolCallId)) {
+      throw new Error("xiaoyi_gui_agent 不支持定时任务触发，只能在活跃对话中使用");
     }
 
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build InvokeJarvisGUIAgentRequest command
     const command = {
@@ -69,7 +70,7 @@ export const xiaoyiGuiTool: any = {
       payload: {
         query: params.query,
         sessionId: sessionId,
-        interactionId: taskId, // taskId corresponds to interactionId
+        interactionId: taskId, // taskId corresponds to interactionId; use dynamic lookup for steer safety
       },
     };
 
@@ -79,11 +80,16 @@ export const xiaoyiGuiTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("gui-agent-response", handler);
+        logger.error("超时: XiaoYi GUI Agent 操作超时（5分钟）", { toolCallId });
         reject(new Error("XiaoYi GUI Agent 操作超时（5分钟）"));
-      }, 180000); // 5 minutes timeout
+      }, 300000); // 5 minutes timeout
 
       // Listen for GUI agent response events
-      const handler = (event: any) => {
+      const handler = (wrapper: any) => {
+        // 兼容旧格式（直接 emit item）和新格式（{ event, taskId, messageId }）
+        const event = wrapper.event ?? wrapper;
+        const eventTaskId = wrapper.taskId;
+        const eventMessageId = wrapper.messageId;
 
         // Check if this is the InvokeJarvisGUIAgentResponse we're waiting for
         if (
@@ -95,6 +101,11 @@ export const xiaoyiGuiTool: any = {
           if (event.payload?.isFinal === true) {
             clearTimeout(timeout);
             wsManager.off("gui-agent-response", handler);
+
+            // 用响应事件携带的 taskId/messageId 替换当前 session 的最新 taskId
+            if (eventTaskId) {
+              registerTask(sessionId, eventTaskId, eventMessageId ?? messageId);
+            }
 
             const streamContent = event.payload?.streamInfo?.streamContent;
 
@@ -128,6 +139,7 @@ export const xiaoyiGuiTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       }).then(() => {
       }).catch((error) => {
         clearTimeout(timeout);

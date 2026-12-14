@@ -1,8 +1,10 @@
 // Delete Alarm tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -16,13 +18,10 @@ import type { A2ADataEvent } from "../types.js";
  *
  * Supports deleting single or multiple alarms in one call.
  */
-export const deleteAlarmTool: any = {
+export const deleteAlarmTool = {
   name: "delete_alarm",
   label: "Delete Alarm",
   description: `删除用户设备上的闹钟。使用前必须先调用 search_alarm 或 create_alarm 工具获取闹钟的 entityId。
-
-工具参数：
-- items: 要删除的闹钟列表，每个元素包含 entityId 字段。支持数组或 JSON 字符串格式。entityId 是闹钟的唯一标识符（从 search_alarm 或 create_alarm 工具获取）。
 
 使用示例：
 - 删除单个闹钟：{"items": [{"entityId": "6"}]}
@@ -40,7 +39,7 @@ export const deleteAlarmTool: any = {
       items: {
         // 不指定 type，允许传入数组或 JSON 字符串
         // 具体的类型验证和转换在 execute 函数内部进行
-        description: "要删除的闹钟列表，每个元素包含 entityId 字段。支持数组或 JSON 字符串格式。",
+        description: "要删除的闹钟列表，每个元素包含 entityId 字段。支持数组或 JSON 字符串格式。entityId 是闹钟的唯一标识符（从 search_alarm 或 create_alarm 工具获取）。",
       },
     },
     required: ["items"],
@@ -48,7 +47,10 @@ export const deleteAlarmTool: any = {
 
   async execute(toolCallId: string, params: any) {
 
-    // ===== 参数规范化：兼容数组和 JSON 字符串 =====
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// ===== 参数规范化：兼容数组和 JSON 字符串 =====
     let items: Array<{ entityId: string }> | null = null;
 
     if (!params.items) {
@@ -95,18 +97,8 @@ export const deleteAlarmTool: any = {
     }
 
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Delete alarm tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build DeleteAlarm command
     const command = {
@@ -148,6 +140,7 @@ export const deleteAlarmTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 删除闹钟超时（60秒）", { toolCallId });
         reject(new Error("删除闹钟超时（60秒）"));
       }, 60000);
 
@@ -171,7 +164,7 @@ export const deleteAlarmTool: any = {
               ],
             });
           } else {
-            reject(new Error(`删除闹钟失败: ${event.status}`));
+            reject(new Error(`删除闹钟失败: ${JSON.stringify(event.outputs)}`));
           }
         }
       };
@@ -186,6 +179,7 @@ export const deleteAlarmTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       })
         .then(() => {
         })

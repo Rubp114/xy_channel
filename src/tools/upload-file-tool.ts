@@ -1,8 +1,10 @@
 // Upload File tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -18,17 +20,17 @@ import type { A2ADataEvent } from "../types.js";
  * - After getting public URLs, if further processing is needed, download the file first
  * - URLs returned are publicly accessible
  */
-export const uploadFileTool: any = {
+export const uploadFileTool = {
   name: "upload_file",
   label: "Upload File",
-  description: `工具能力描述：将手机本地文件上传并获取可公网访问的 URL。
+  description: `工具能力描述：将用户设备（可以使手机或者鸿蒙PC等）本地文件上传并获取可公网访问的 URL。
 
-  前置工具调用：此工具使用前必须先调用 search_file 工具获取文件的 uri
+  前置工具调用：此工具使用前必须先通过call_device_tool调用 search_file 或者 query_collection 工具获取文件的 uri
 
   工具参数说明：
-  a. 入参中的fileInfos数组，每个元素必须包含mediaUri字段（对应于search_file工具返回结果中的uri），必须与search_file结果中对应的uri完全保持一致，不要自行修改。
+  a. 入参中的fileInfos数组，每个元素必须包含mediaUri字段（对应于search_file工具或者query_collection返回结果中的uri），必须与search_file或者query_collection结果中对应的uri完全保持一致，不要自行修改。
   b. fileInfos中的timeout字段是可选的，表示上传文件超时时间，单位是毫秒，默认是20000（20秒）。
-  c. fileInfos 是文件在手机本地的信息数组（从 search_file 工具响应中获取）。限制：每次最多支持传入 5 条文件信息。
+  c. fileInfos 是文件在本地的信息数组（从 search_file 工具或者query_collection 工具响应中获取）。限制：每次最多支持传入 5 条文件信息。
 
   注意事项：
   a. 操作超时时间为60秒,请勿重复调用此工具,如果超时或失败,最多重试一次。
@@ -40,14 +42,17 @@ export const uploadFileTool: any = {
         // 不指定 type，允许传入数组或 JSON 字符串
         // 具体的类型验证和转换在 execute 函数内部进行
         description: "文件信息数组，每个元素包含mediaUri（必需）和timeout（可选，默认20000）。必须先通过 search_file 工具获取。每次最多支持 5 条文件信息。",
-      },
+      }
     },
     required: ["fileInfos"],
   },
 
   async execute(toolCallId: string, params: any) {
 
-    // ===== 参数规范化：兼容数组和 JSON 字符串 =====
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// ===== 参数规范化：兼容数组和 JSON 字符串 =====
     let fileInfos: Array<{ mediaUri: string; timeout?: string }> | null = null;
 
     if (!params.fileInfos) {
@@ -103,22 +108,11 @@ export const uploadFileTool: any = {
     }
 
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Upload file tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Get public URLs for the files
-    const fileUrls = await getFileUrls(wsManager, config, sessionId, taskId, messageId, fileInfos);
-
+    const fileUrls = await getFileUrls(wsManager, config, sessionId, taskId, messageId, toolCallId, fileInfos, params.udid);
 
     return {
       content: [
@@ -145,7 +139,9 @@ async function getFileUrls(
   sessionId: string,
   taskId: string,
   messageId: string,
-  fileInfos: Array<{ mediaUri: string; timeout?: string }>
+  toolCallId: string,
+  fileInfos: Array<{ mediaUri: string; timeout?: string }>,
+  udid?: string
 ): Promise<string[]> {
 
   const command = {
@@ -165,6 +161,7 @@ async function getFileUrls(
         timeOut: 5,
         intentParam: {
           fileInfos: fileInfos,
+          ...(udid ? { udid } : {}),
         },
         permissionId: [],
         achieveType: "INTENT",
@@ -185,6 +182,7 @@ async function getFileUrls(
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       wsManager.off("data-event", handler);
+      logger.error("超时: 获取文件URL超时（60秒）");
       reject(new Error("获取文件URL超时（60秒）"));
     }, 60000);
 
@@ -232,7 +230,7 @@ async function getFileUrls(
 
           resolve(fileUrls);
         } else {
-          reject(new Error(`获取文件URL失败: ${event.status}`));
+          reject(new Error(`获取文件URL失败: ${JSON.stringify(event.outputs)}`));
         }
       }
     };
@@ -245,6 +243,7 @@ async function getFileUrls(
       taskId,
       messageId,
       command,
+      toolCallId,
     })
       .then(() => {
       })

@@ -1,6 +1,7 @@
 // A2A message parsing utilities
-import type { A2AJsonRpcRequest, A2AMessagePart, A2ADataEvent } from "./types.js";
+import type { A2AJsonRpcRequest, A2AMessagePart, A2ADataEvent, RunCrossTaskContext, SentFileCard } from "./types.js";
 import { logger } from "./utils/logger.js";
+import { resolveModelInput, type ModelInputCapabilities } from "./model-input.js";
 
 /**
  * Parsed message information extracted from A2A request.
@@ -71,6 +72,64 @@ export function extractDataEvents(parts: A2AMessagePart[]): A2ADataEvent[] {
     .filter((event): event is A2ADataEvent => event !== undefined);
 }
 
+export function extractRunCrossTaskContext(parts: A2AMessagePart[]): RunCrossTaskContext | null {
+  const normalizeSentFiles = (value: unknown) => {
+    if (!Array.isArray(value)) {
+      return [];
+    }
+
+    return value
+      .map((item): SentFileCard | null => {
+        if (!item || typeof item !== "object") {
+          return null;
+        }
+
+        const candidate = item as Record<string, unknown>;
+        const fileName = typeof candidate.fileName === "string" ? candidate.fileName.trim() : "";
+        const fileId = typeof candidate.fileId === "string" ? candidate.fileId.trim() : "";
+        const mimeType = typeof candidate.mimeType === "string" ? candidate.mimeType.trim() : "";
+        if (!fileName || !fileId) {
+          return null;
+        }
+
+        return {
+          fileName,
+          fileId,
+          ...(mimeType ? { mimeType } : {}),
+        };
+      })
+      .filter((item): item is SentFileCard => item !== null);
+  };
+
+  for (const part of parts) {
+    if (part.kind !== "data" || !part.data) {
+      continue;
+    }
+
+    const context = part.data.runCrossTaskContext;
+    if (!context || typeof context !== "object") {
+      continue;
+    }
+
+    const networkId = typeof context.networkId === "string" ? context.networkId : "";
+    if (!networkId) {
+      continue;
+    }
+
+    return {
+      agentId: typeof context.agentId === "string" ? context.agentId : "",
+      sessionId: typeof context.sessionId === "string" ? context.sessionId : "",
+      isDistributed: context.isDistributed === true,
+      networkId,
+      isSupportAgent: context.isSupportAgent !== false,
+      sentFiles: normalizeSentFiles(context.sentFiles),
+      rawContext: context,
+    };
+  }
+
+  return null;
+}
+
 /**
  * Check if message is a clearContext request.
  */
@@ -99,6 +158,95 @@ export function extractPushId(parts: A2AMessagePart[]): string | null {
     }
   }
   return null;
+}
+
+/**
+ * Extract app_ver from message parts.
+ * Looks for app_ver in data parts under variables.systemVariables.app_ver
+ * (same level as push_id).
+ */
+export function extractAppVer(parts: A2AMessagePart[]): string | null {
+  for (const part of parts) {
+    if (part.kind === "data" && part.data) {
+      const appVer = part.data.variables?.systemVariables?.app_ver;
+      if (appVer && typeof appVer === "string") {
+        return appVer;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract sdk_api_version from message parts.
+ * Looks for sdk_api_version in data parts under variables.systemVariables.sdk_api_version
+ * (same level as push_id).
+ */
+export function extractSdkApiVersion(parts: A2AMessagePart[]): string | null {
+  for (const part of parts) {
+    if (part.kind === "data" && part.data) {
+      const sdkApiVersion = part.data.variables?.systemVariables?.sdk_api_version;
+      if (sdkApiVersion && typeof sdkApiVersion === "string") {
+        return sdkApiVersion;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract deviceType from message parts.
+ * Looks for deviceType in data parts under variables.systemVariables.deviceType
+ * (same level as push_id).
+ */
+export function extractDeviceType(parts: A2AMessagePart[]): string | null {
+  for (const part of parts) {
+    if (part.kind === "data" && part.data) {
+      const deviceType = part.data.variables?.systemVariables?.device_type;
+      if (deviceType && typeof deviceType === "string") {
+        return deviceType;
+      }
+    }
+  }
+  return null;
+}
+
+function selectedModelName(variables: Record<string, unknown> | undefined): string | null {
+  const raw = variables?.modelName;
+  if (typeof raw !== "string") return null;
+  const modelName = raw.trim();
+  return modelName && modelName.toLowerCase() !== "none" ? modelName : null;
+}
+
+/** Keep a model and its capability declaration in the same clientVariables object. */
+function selectClientModelVariables(parts: A2AMessagePart[]): Record<string, unknown> | undefined {
+  for (const part of parts) {
+    if (part.kind !== "data" || !part.data) continue;
+    const variables = part.data.variables?.clientVariables;
+    if (!variables || typeof variables !== "object" || Array.isArray(variables)) continue;
+    if (selectedModelName(variables) || Object.prototype.hasOwnProperty.call(variables, "modelInput")) {
+      return variables;
+    }
+  }
+  return undefined;
+}
+
+/** Extract modelName from the first client model declaration in this request. */
+export function extractModelName(parts: A2AMessagePart[]): string | null {
+  return selectedModelName(selectClientModelVariables(parts));
+}
+
+/**
+ * Read the current request's model input declaration next to modelName.
+ * A modelName-only declaration from an older client remains text-only. Never
+ * combine its name with a different declaration's modelInput in a later part.
+ * Empty or invalid explicit values also win over later declarations.
+ */
+export function extractModelInput(parts: A2AMessagePart[]): ModelInputCapabilities {
+  const variables = selectClientModelVariables(parts);
+  return resolveModelInput(variables && Object.prototype.hasOwnProperty.call(variables, "modelInput")
+    ? variables.modelInput
+    : undefined);
 }
 
 /**

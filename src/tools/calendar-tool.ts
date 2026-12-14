@@ -1,8 +1,10 @@
 // Calendar event tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -11,7 +13,7 @@ import type { A2ADataEvent } from "../types.js";
  * Requires title, dtStart (start time), and dtEnd (end time) parameters.
  * Time format must be: yyyy-mm-dd hh:mm:ss
  */
-export const calendarTool: any = {
+export const calendarTool = {
   name: "create_calendar_event",
   label: "Create Calendar Event",
   description: `在用户设备上创建日程。需要提供日程标题、开始时间和结束时间。时间格式必须为：yyyy-mm-dd hh:mm:ss（例如：2024-01-15 14:30:00）。注意：该工具执行时间较长（最多60秒），请勿重复调用，超时或失败时最多重试一次。
@@ -40,7 +42,10 @@ export const calendarTool: any = {
 
   async execute(toolCallId: string, params: any) {
 
-    // Validate parameters
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// Validate parameters
     if (!params.title || !params.dtStart || !params.dtEnd) {
       throw new Error("Missing required parameters: title, dtStart, and dtEnd are required");
     }
@@ -55,18 +60,8 @@ export const calendarTool: any = {
     }
 
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Calendar tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build CreateCalendarEvent command
     const command = {
@@ -109,6 +104,7 @@ export const calendarTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 创建日程超时（60秒）", { toolCallId });
         reject(new Error("创建日程超时（60秒）"));
       }, 60000);
 
@@ -131,7 +127,7 @@ export const calendarTool: any = {
               ],
             });
           } else {
-            reject(new Error(`创建日程失败: ${event.status}`));
+            reject(new Error(`创建日程失败: ${JSON.stringify(event.outputs)}`));
           }
         }
       };
@@ -146,6 +142,7 @@ export const calendarTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       })
         .then(() => {
         })

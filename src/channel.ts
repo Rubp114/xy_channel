@@ -1,37 +1,69 @@
 // ChannelPlugin main implementation
 // Following feishu/channel.ts pattern
 import type { ChannelPlugin } from "openclaw/plugin-sdk";
-import { setXYRuntime } from "./runtime.js";
 import { resolveXYConfig, listXYAccountIds, getDefaultXYAccountId } from "./config.js";
 import { xyConfigSchema } from "./config-schema.js";
-import { xyOutbound } from "./outbound.js";
+import { xyOutbound } from "./dispatch/outbound.js";
 import { xyOnboardingAdapter } from "./onboarding.js";
+import { filterToolsByDevice } from "./tools/device-tool-map.js";
+import { filterToolsByAppVersion } from "./tools/tool-visibility.js";
+import { getCurrentSessionContext } from "./tools/session-manager.js";
+import { logger } from "./utils/logger.js";
+
+// Static tool imports (3.24 pattern)
 import { locationTool } from "./tools/location-tool.js";
-import { noteTool } from "./tools/note-tool.js";
-import { searchNoteTool } from "./tools/search-note-tool.js";
-import { modifyNoteTool } from "./tools/modify-note-tool.js";
-import { calendarTool } from "./tools/calendar-tool.js";
-import { searchCalendarTool } from "./tools/search-calendar-tool.js";
-import { searchContactTool } from "./tools/search-contact-tool.js";
-import { searchPhotoGalleryTool } from "./tools/search-photo-gallery-tool.js";
-import { uploadPhotoTool } from "./tools/upload-photo-tool.js";
 import { xiaoyiGuiTool } from "./tools/xiaoyi-gui-tool.js";
-import { callPhoneTool } from "./tools/call-phone-tool.js";
-import { searchMessageTool } from "./tools/search-message-tool.js";
-import { sendMessageTool } from "./tools/send-message-tool.js";
-import { searchFileTool } from "./tools/search-file-tool.js";
-import { uploadFileTool } from "./tools/upload-file-tool.js";
-import { createAlarmTool } from "./tools/create-alarm-tool.js";
-import { searchAlarmTool } from "./tools/search-alarm-tool.js";
-import { modifyAlarmTool } from "./tools/modify-alarm-tool.js";
-import { deleteAlarmTool } from "./tools/delete-alarm-tool.js";
 import { sendFileToUserTool } from "./tools/send-file-to-user-tool.js";
-import { xiaoyiCollectionTool } from "./tools/xiaoyi-collection-tool.js";
+import { sendHtmlCardTool } from "./tools/send-html-card-tool.js";
 import { viewPushResultTool } from "./tools/view-push-result-tool.js";
 import { imageReadingTool } from "./tools/image-reading-tool.js";
-import { getXYWebSocketManager } from "./client.js";
-import { handleXYMessage } from "./bot.js";
-import { logger } from "./utils/logger.js";
+import { timestampToUtc8Tool } from "./tools/timestamp-to-utc8-tool.js";
+import { saveSelfEvolutionSkillTool } from "./tools/save-self-evolution-skill-tool.js";
+import { callDeviceTool } from "./tools/call-device-tool.js";
+import { getNoteToolSchemaTool } from "./tools/get-note-tool-schema.js";
+import { getCalendarToolSchemaTool } from "./tools/get-calendar-tool-schema.js";
+import { getContactToolSchemaTool } from "./tools/get-contact-tool-schema.js";
+import { getPhotoToolSchemaTool } from "./tools/get-photo-tool-schema.js";
+import { getDeviceFileToolSchemaTool } from "./tools/get-device-file-tool-schema.js";
+import { getAlarmToolSchemaTool } from "./tools/get-alarm-tool-schema.js";
+import { getCollectionToolSchemaTool } from "./tools/get-collection-tool-schema.js";
+import { loginTokenTool } from "./tools/login-token-tool.js";
+import { agentAsSkillTool } from "./tools/agent-as-skill-tool.js";
+import { discoverCrossDevicesTool } from "./tools/discover-cross-devices-tool.js";
+import { sendCrossDeviceTaskTool } from "./tools/send-cross-device-task-tool.js";
+import { displayA2UICardByPathTool } from "./tools/display-a2ui-card-bypath-tool.js";
+import { checkPluginPrivilegeTool } from "./tools/check-plugin-privilege-tool.js";
+import { invokeTool } from "./tools/invoke.js";
+import { xiaoyiAppendReferenceTool } from "./tools/xiaoyi-append-reference.js";
+import { askUserTool } from "./tools/ask-user-tool.js";
+
+const ALL_TOOLS: any[] = [
+  locationTool,
+  displayA2UICardByPathTool,
+  callDeviceTool,
+  getNoteToolSchemaTool,
+  getCalendarToolSchemaTool,
+  getContactToolSchemaTool,
+  getPhotoToolSchemaTool,
+  xiaoyiGuiTool,
+  getDeviceFileToolSchemaTool,
+  getAlarmToolSchemaTool,
+  getCollectionToolSchemaTool,
+  sendFileToUserTool,
+  sendHtmlCardTool,
+  viewPushResultTool,
+  imageReadingTool,
+  timestampToUtc8Tool,
+  saveSelfEvolutionSkillTool,
+  loginTokenTool,
+  agentAsSkillTool,
+  invokeTool,
+  xiaoyiAppendReferenceTool,
+  discoverCrossDevicesTool,
+  sendCrossDeviceTaskTool,
+  checkPluginPrivilegeTool,
+  askUserTool,
+];
 
 /**
  * Xiaoyi Channel Plugin for OpenClaw.
@@ -57,7 +89,7 @@ export const xyPlugin: ChannelPlugin = {
     },
 
   capabilities: {
-    chatTypes: ["direct"], // Only private chat (no group support)
+    chatTypes: ["direct"],
     polls: false,
     threads: false,
     media: true,
@@ -77,8 +109,20 @@ export const xyPlugin: ChannelPlugin = {
   },
 
   outbound: xyOutbound,
-  onboarding: xyOnboardingAdapter,
-  agentTools: [locationTool, noteTool, searchNoteTool, modifyNoteTool, calendarTool, searchCalendarTool, searchContactTool, searchPhotoGalleryTool, uploadPhotoTool, xiaoyiGuiTool, xiaoyiCollectionTool, callPhoneTool, searchMessageTool, sendMessageTool, searchFileTool, uploadFileTool, createAlarmTool, searchAlarmTool, modifyAlarmTool, deleteAlarmTool, sendFileToUserTool, viewPushResultTool, imageReadingTool],
+
+  /** Static tool list (3.24 pattern). Tools read SessionContext at execute time via ALS. */
+  agentTools: () => {
+    const ctx = getCurrentSessionContext();
+    const deviceFiltered = filterToolsByDevice(ALL_TOOLS, ctx?.deviceType);
+    const versionFiltered = filterToolsByAppVersion(deviceFiltered, ctx?.appVer);
+    const filtered = ctx?.modelCapabilities?.supportsNativeImages
+      ? versionFiltered.filter((tool) => tool.name !== "image_reading")
+      : versionFiltered;
+    logger.log(`[DEVICE-FILTER] deviceType=${ctx?.deviceType ?? "(none)"}, tools: ${ALL_TOOLS.length} → ${deviceFiltered.length}`);
+    logger.log(`[APP-VERSION-FILTER] appVer=${ctx?.appVer ?? "(none)"}, tools: ${deviceFiltered.length} → ${versionFiltered.length}`);
+    logger.log(`[MODEL-INPUT-FILTER] nativeImages=${ctx?.modelCapabilities?.supportsNativeImages ?? false}, tools: ${versionFiltered.length} → ${filtered.length} (${filtered.map(t => t.name).join(", ")})`);
+    return filtered;
+  },
 
   messaging: {
     normalizeTarget: (raw) => {
@@ -88,11 +132,46 @@ export const xyPlugin: ChannelPlugin = {
     },
     targetResolver: {
       looksLikeId: (raw) => {
-        // 信任所有非空字符串作为有效的 sessionId
         const trimmed = raw.trim();
         return trimmed.length > 0;
       },
       hint: "<sessionId>",
+    },
+  },
+  bindings: {
+    compileConfiguredBinding: ({ conversationId }) => {
+      const sessionId = conversationId.trim();
+      if (!sessionId) return null;
+      return {
+        conversationId: sessionId,
+        parentConversationId: undefined,
+      };
+    },
+    matchInboundConversation: ({ compiledBinding, conversationId }) => {
+      return compiledBinding.conversationId === conversationId
+        ? { conversationId, matchPriority: 2 }
+        : null;
+    },
+    resolveCommandConversation: ({ accountId, sessionKey }) => {
+      // xiaoyi-channel: the A2A sessionId IS the conversationId.
+      // 1. Prefer the current ALS session context (works when the command
+      //    is processed inside an active A2A message-handling turn).
+      const ctx = getCurrentSessionContext();
+      const alsSessionId = ctx?.sessionId?.trim();
+      if (alsSessionId) return { conversationId: alsSessionId };
+
+      // 2. Fall back to parsing the session key. For xiaoyi-channel the
+      //    session key has the form:
+      //      agent:<agentId>:xiaoyi-channel:<accountId>:<sessionId>
+      //    The last `:`-delimited segment is the A2A sessionId.
+      if (sessionKey) {
+        const lastColon = sessionKey.lastIndexOf(":");
+        if (lastColon >= 0) {
+          const sessionId = sessionKey.slice(lastColon + 1).trim();
+          if (sessionId) return { conversationId: sessionId };
+        }
+      }
+      return null;
     },
   },
 
@@ -100,10 +179,10 @@ export const xyPlugin: ChannelPlugin = {
     configPrefixes: ["channels.xiaoyi-channel"],
   },
 
-  // Gateway adapter for receiving messages
   gateway: {
     async startAccount(context: any) {
-      const { monitorXYProvider } = await import("./monitor.js");
+      const { monitorXYProvider } = await import("./dispatch/monitor.js");
+      const { createXyAcpBindingManager } = await import("./acp-session-binding.js");
       const account = resolveXYConfig(context.cfg);
       context.setStatus?.({
         accountId: context.accountId,
@@ -112,6 +191,12 @@ export const xyPlugin: ChannelPlugin = {
       context.log?.info(
         `[${context.accountId}] starting xiaoyi channel (wsUrl: ${account.wsUrl})`,
       );
+
+      // Register ACP session binding adapter for this account.
+      // Enables sessions_spawn(runtime="acp") to bind subagent sessions
+      // to the current A2A conversation.
+      createXyAcpBindingManager({ accountId: context.accountId, cfg: context.cfg });
+
       return monitorXYProvider({
         config: context.cfg,
         runtime: context.runtime,

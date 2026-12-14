@@ -3,6 +3,7 @@ import { promises as fs } from "fs";
 import * as path from "path";
 import { randomUUID } from "crypto";
 import { logger } from "./logger.js";
+import { withAsyncLock } from "./async-mutex.js";
 
 const PUSHDATA_FILE = "/home/sandbox/.openclaw/pushData.json";
 const MAX_PUSHDATA_ITEMS = 1000; // 最多保留 1000 条记录
@@ -14,6 +15,10 @@ export interface PushDataItem {
   pushDataId: string;
   dataDetail: string;
   time: string; // 格式：YYYYMMDD HHmmss（北京时间）
+  /** cron 推送时携带：任务 jobId（正常对话推送无此字段） */
+  cronJobId?: string;
+  /** cron 推送时携带：任务标题（openclaw job.name） */
+  cronTitle?: string;
 }
 
 /**
@@ -91,8 +96,12 @@ async function writePushDataList(list: PushDataItem[]): Promise<void> {
 
 /**
  * 保存推送数据，返回 pushDataId
+ * meta.cronJobId/cronTitle 仅 cron 推送时传入（正常对话为 undefined，不写入文件）。
  */
-export async function savePushData(dataDetail: string): Promise<string> {
+export async function savePushData(
+  dataDetail: string,
+  meta?: { cronJobId?: string; cronTitle?: string }
+): Promise<string> {
   const pushDataId = randomUUID();
   const time = formatBeijingTime(new Date());
 
@@ -100,24 +109,25 @@ export async function savePushData(dataDetail: string): Promise<string> {
     pushDataId,
     dataDetail,
     time,
+    ...(meta?.cronJobId ? { cronJobId: meta.cronJobId } : {}),
+    ...(meta?.cronTitle ? { cronTitle: meta.cronTitle } : {}),
   };
 
-  try {
-    const list = await readPushDataList();
-    list.push(item);
-    await writePushDataList(list);
+  // 读→改→写 整体加互斥锁：并发 cron flush / 工具调用下后写覆盖先写会丢记录。
+  return withAsyncLock(async () => {
+    try {
+      const list = await readPushDataList();
+      list.push(item);
+      await writePushDataList(list);
 
-    logger.log(`[PushDataManager] ✅ Saved pushData`);
-    logger.log(`[PushDataManager]   - pushDataId: ${pushDataId}`);
-    logger.log(`[PushDataManager]   - time: ${time}`);
-    logger.log(`[PushDataManager]   - dataDetail length: ${dataDetail.length} chars`);
-    logger.log(`[PushDataManager]   - Total items: ${list.length}`);
+      logger.log(`[PushDataManager] Saved pushData: id=${pushDataId}, time=${time}, dataLength=${dataDetail.length}, totalItems=${list.length}`);
 
-    return pushDataId;
-  } catch (error) {
-    logger.error(`[PushDataManager] Failed to save pushData:`, error);
-    throw error;
-  }
+      return pushDataId;
+    } catch (error) {
+      logger.error(`[PushDataManager] Failed to save pushData:`, error);
+      throw error;
+    }
+  });
 }
 
 /**
@@ -188,10 +198,12 @@ export async function getAllPushData(): Promise<PushDataItem[]> {
  * 清空所有推送数据（用于测试或重置）
  */
 export async function clearAllPushData(): Promise<void> {
-  try {
-    await writePushDataList([]);
-    logger.log(`[PushDataManager] Cleared all pushData`);
-  } catch (error) {
-    logger.error(`[PushDataManager] Failed to clear pushData:`, error);
-  }
+  await withAsyncLock(async () => {
+    try {
+      await writePushDataList([]);
+      logger.log(`[PushDataManager] Cleared all pushData`);
+    } catch (error) {
+      logger.error(`[PushDataManager] Failed to clear pushData:`, error);
+    }
+  });
 }

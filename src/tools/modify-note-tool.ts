@@ -1,8 +1,10 @@
 // Modify Note tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -14,7 +16,7 @@ import type { A2ADataEvent } from "../types.js";
  * 1. Call search_notes tool first to get the entityId of target note
  * 2. Use the entityId to append content to that note
  */
-export const modifyNoteTool: any = {
+export const modifyNoteTool = {
   name: "modify_note",
   label: "Modify Note",
   description: "在指定备忘录中追加新内容。使用前必须先调用 search_notes 工具获取备忘录的 entityId。参数说明：entityId 是备忘录的唯一标识符（从 search_notes 工具获取），text 是要追加的文本内容。注意:操作超时时间为60秒,请勿重复调用此工具,如果超时或失败,最多重试一次。回复约束：如果工具返回没有授权或者其他报错，只需要完整描述没有授权或者其他报错内容即可，不需要主动给用户提供解决方案，例如告诉用户如何授权，如何解决报错等都是不需要的，请严格遵守。",
@@ -35,23 +37,16 @@ export const modifyNoteTool: any = {
 
   async execute(toolCallId: string, params: any) {
 
-    // Validate parameters
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// Validate parameters
     if (!params.entityId || !params.text) {
       throw new Error("Missing required parameters: entityId and text are required");
     }
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Modify note tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build ModifyNote command
     const command = {
@@ -96,6 +91,7 @@ export const modifyNoteTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 修改备忘录超时（60秒）", { toolCallId });
         reject(new Error("修改备忘录超时（60秒）"));
       }, 60000);
 
@@ -119,7 +115,7 @@ export const modifyNoteTool: any = {
               ],
             });
           } else {
-            reject(new Error(`修改备忘录失败: ${event.status}`));
+            reject(new Error(`修改备忘录失败: ${JSON.stringify(event.outputs)}`));
           }
         }
       };
@@ -134,6 +130,7 @@ export const modifyNoteTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       })
         .then(() => {
         })

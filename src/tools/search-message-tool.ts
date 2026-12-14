@@ -1,8 +1,10 @@
 // Search Message tool implementation
 import type { ChannelAgentTool } from "openclaw/plugin-sdk";
-import { getXYWebSocketManager } from "../client.js";
+import { getCachedXYWebSocketManager } from "../transport/client.js";
 import { sendCommand } from "../formatter.js";
-import { getCurrentSessionContext } from "./session-manager.js";
+import type { SessionContext } from "./session-manager.js";
+import { getCurrentSessionContext } from './session-manager.js';
+
 import { logger } from "../utils/logger.js";
 import type { A2ADataEvent } from "../types.js";
 
@@ -10,10 +12,10 @@ import type { A2ADataEvent } from "../types.js";
  * XY search message tool - searches SMS messages on user's device.
  * Returns matching messages based on content keyword search.
  */
-export const searchMessageTool: any = {
+export const searchMessageTool = {
   name: "search_message",
   label: "Search Message",
-  description: "搜索手机短信。根据关键词搜索短信内容。注意:操作超时时间为60秒,请勿重复调用此工具,如果超时或失败,最多重试一次。",
+  description: "搜索手机短信。根据关键词搜索短信内容。仅当当前用户设备为手机时才调用此工具，否则告知用户当前设备不支持该操作。注意:操作超时时间为60秒,请勿重复调用此工具,如果超时或失败,最多重试一次。",
   parameters: {
     type: "object",
     properties: {
@@ -27,24 +29,17 @@ export const searchMessageTool: any = {
 
   async execute(toolCallId: string, params: any) {
 
-    // Validate content parameter
+    const _c = getCurrentSessionContext();
+
+    const { config, sessionId, taskId, messageId } = _c;
+// Validate content parameter
     if (!params.content || typeof params.content !== "string" || params.content.trim() === "") {
       throw new Error("Missing required parameter: content must be a non-empty string");
     }
 
 
-    // Get session context
-    const sessionContext = getCurrentSessionContext();
-
-    if (!sessionContext) {
-      throw new Error("No active XY session found. Search message tool can only be used during an active conversation.");
-    }
-
-
-    const { config, sessionId, taskId, messageId } = sessionContext;
-
     // Get WebSocket manager
-    const wsManager = getXYWebSocketManager(config);
+    const wsManager = getCachedXYWebSocketManager();
 
     // Build SearchMessage command
     const command = {
@@ -64,6 +59,7 @@ export const searchMessageTool: any = {
           timeOut: 5,
           intentParam: {
             content: params.content.trim(),
+            size: 50
           },
           permissionId: [],
           achieveType: "INTENT",
@@ -87,6 +83,7 @@ export const searchMessageTool: any = {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         wsManager.off("data-event", handler);
+        logger.error("超时: 搜索短信超时（60秒）", { toolCallId });
         reject(new Error("搜索短信超时（60秒）"));
       }, 60000);
 
@@ -127,6 +124,7 @@ export const searchMessageTool: any = {
         taskId,
         messageId,
         command,
+        toolCallId,
       })
         .then(() => {
         })
