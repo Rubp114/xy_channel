@@ -254,7 +254,9 @@ export function createLegacyReplyDispatcher(params: CreateXYReplyDispatcherParam
   session.assembler = assembler;
   const isOutputStale = (): boolean =>
     isTurnCanceled(sessionId, taskId) || isTurnSuperseded(sessionId, taskId);
-  const outboundQueue = session.outboundQueue.forDispatcher(isOutputStale);
+  const outboundQueue = session.outboundQueue.forDispatcher(
+    (deliveryTaskId) => isOutputStale() || deliveryTaskId !== getActiveTaskId(),
+  );
   // 终态帧延迟：正文 artifact 与终态帧几乎同一毫秒发出，下游服务端对长正文
   // 走慢速管道会把正文延迟到最后投递，导致微服务先收到终态帧（0 关闭）。
   const terminalFrameDelayMs = config.terminalFrameDelayMs ?? 0;
