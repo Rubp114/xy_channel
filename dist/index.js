@@ -18576,7 +18576,8 @@ var init_outbound_queue = __esm({
               await sleep2(frame.delayMs);
             }
             try {
-              if (!frame.isStale?.()) await frame.send();
+              if (this.destroyed || frame.isStale?.(frame.taskId)) continue;
+              await frame.send();
             } catch (err) {
               logger.withContext(this.sessionId, frame.taskId).error(
                 `[OUTBOUND-QUEUE] Frame send failed: ${frame.label}`,
@@ -18711,8 +18712,8 @@ function registerTask(sessionId, taskId, messageId) {
 function completeTask(sessionId, expectedTaskId) {
   const session = sessions.get(sessionId);
   if (!session) return;
-  releaseSteerSuppression(sessionId);
   if (!expectedTaskId) {
+    releaseSteerSuppression(sessionId);
     logger.log(`[TASK_MANAGER] Removing taskId`);
     for (const entry of session.tasks) {
       releaseStreamingTextId(entry.taskId);
@@ -18742,6 +18743,7 @@ function completeTask(sessionId, expectedTaskId) {
   if (nextTasks.length > 0) {
     logger.log(`[TASK_MANAGER] Removed taskId ${expectedTaskId}, restored current taskId ${nextTasks[nextTasks.length - 1].taskId}`);
   } else {
+    releaseSteerSuppression(sessionId);
     logger.log(`[TASK_MANAGER] Removing taskId (last task ${expectedTaskId})`);
   }
 }
@@ -20150,7 +20152,9 @@ function createXYReplyDispatcher(params) {
   const assembler = new StreamAssembler();
   session.assembler = assembler;
   const isOutputStale = () => isTurnCanceled(sessionId, taskId) || isTurnSuperseded(sessionId, taskId);
-  const outboundQueue = session.outboundQueue.forDispatcher(isOutputStale);
+  const outboundQueue = session.outboundQueue.forDispatcher(
+    (deliveryTaskId) => isOutputStale() || deliveryTaskId !== getActiveTaskId()
+  );
   const terminalFrameDelayMs = config.terminalFrameDelayMs ?? 0;
   let streamChain = Promise.resolve();
   const initialRunCrossTaskContext = getCurrentSessionContext()?.runCrossTaskContext;
@@ -20284,7 +20288,6 @@ function createXYReplyDispatcher(params) {
     },
     onIdle: async () => {
       scopedLog().log(`[ON-IDLE] Reply idle, hasSentResponse=${hasSentResponse}, finalSent=${finalSent}`);
-      liftSteerSuppression(sessionId);
       if (isOutputStale()) {
         const superseded = isTurnSuperseded(sessionId, taskId);
         scopedLog().log(`[ON-IDLE] Suppressing terminal output for canceled/superseded turn`);
@@ -20294,6 +20297,7 @@ function createXYReplyDispatcher(params) {
         await finishIdle(superseded);
         return;
       }
+      liftSteerSuppression(sessionId);
       const waitState = getWaitState(sessionId, taskId);
       if (waitState && waitState.deliveredCompletions < waitState.expectedCompletions && !finalSent) {
         scopedLog().log(
@@ -20546,7 +20550,7 @@ function createXYReplyDispatcher(params) {
         scopedLog().log(`[TOOL-RESULT] Tool result, text.length: ${text.length}`);
       },
       onAssistantMessageStart: () => {
-        if (!isSteerSuppressed(sessionId)) return;
+        if (isOutputStale() || !isSteerSuppressed(sessionId)) return;
         const activeTaskId = getActiveTaskId();
         closeReasoningSegment(activeTaskId);
         cutReasoningSegment(activeTaskId);
@@ -20599,6 +20603,7 @@ function createXYReplyDispatcher(params) {
         }
       },
       onReasoningEnd: async () => {
+        if (isOutputStale()) return;
         const endTaskId = getActiveTaskId();
         markReasoningFinished(endTaskId);
         scopedLog().log(`[REASONING-END] Reasoning finished, taskId=${endTaskId}`);
@@ -21151,7 +21156,9 @@ function createLegacyReplyDispatcher(params) {
   const assembler = new StreamAssembler({ accumulateModelSegments: false });
   session.assembler = assembler;
   const isOutputStale = () => isTurnCanceled(sessionId, taskId) || isTurnSuperseded(sessionId, taskId);
-  const outboundQueue = session.outboundQueue.forDispatcher(isOutputStale);
+  const outboundQueue = session.outboundQueue.forDispatcher(
+    (deliveryTaskId) => isOutputStale() || deliveryTaskId !== getActiveTaskId()
+  );
   const terminalFrameDelayMs = config.terminalFrameDelayMs ?? 0;
   let streamChain = Promise.resolve();
   const initialRunCrossTaskContext = getCurrentSessionContext()?.runCrossTaskContext;
